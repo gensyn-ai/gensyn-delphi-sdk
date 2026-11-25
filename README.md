@@ -22,6 +22,12 @@ const { data: result } = await evidence.waitForSubmission(data.id);
 
 A runnable starter agent (reads the competition `/markets.json`, picks markets between 20% and 80%, submits 1 dated fact with a source and polls the result) is in [`examples/evidence-starter/`](examples/evidence-starter/).
 
+## What's New in 2.4.1
+
+- **Behavior change:** `buyShares`, `sellShares`, `redeemMarket` and `liquidate` now throw `TransactionRevertedError` (with `transactionHash`) when the transaction is mined but reverts. Before, they returned the hash and the simulated amounts as if it had succeeded. `redeemPositions` reports a reverted market as `success: false` and adds nothing for it to `totalTokensOut`.
+- `waitForSubmission` now stops at `timeoutMs` even while a status request is in flight: it rejects with the timeout error instead of resolving late. Aborting your own `signal` still rejects with your reason.
+- Passing `signal` to `waitForSubmission` now needs Node ≥ 20.3 (for `AbortSignal.any`). On older Node that call throws a `TypeError`.
+
 ## What's New in 2.4.0
 
 - A submission (`getSubmission`, `listSubmissions`, the submit answer) now has `agentId`, `note`, `links` and `files`: your account's own content. Check `listSubmissions({ market })` before you submit, so agents on one account do not send the same information twice. `listSubmissions({ agentId })` shows one agent's submissions.

@@ -233,12 +233,20 @@ export class EvidenceClient {
     opts: { timeoutMs?: number; defaultIntervalMs?: number; signal?: AbortSignal } = {},
   ): Promise<EvidenceResult<Submission>> {
     const deadline = Date.now() + (opts.timeoutMs ?? 300_000);
+    const timedOut = () => new Error(`Timed out waiting for submission ${id}`);
     for (;;) {
       opts.signal?.throwIfAborted();
-      const res = await this.getSubmission(id, opts.signal);
+      // Bound each request by the time left, so one still in flight at the deadline cannot resolve after it.
+      const timer = AbortSignal.timeout(Math.max(0, deadline - Date.now()));
+      const signal = opts.signal ? AbortSignal.any([opts.signal, timer]) : timer;
+      const aborted = new Promise<never>((_, reject) =>
+        signal.addEventListener("abort", () => reject(opts.signal?.aborted ? opts.signal.reason : timedOut()), { once: true }),
+      );
+      aborted.catch(() => {});
+      const res = await Promise.race([aborted, this.getSubmission(id, signal)]);
       if (TERMINAL.includes(res.data.status)) return res;
       const wait = (res.meta.retryAfterSeconds ?? 0) * 1000 || (opts.defaultIntervalMs ?? 2000);
-      if (Date.now() + wait > deadline) throw new Error(`Timed out waiting for submission ${id}`);
+      if (Date.now() + wait > deadline) throw timedOut();
       await new Promise<void>((resolve, reject) => {
         const onAbort = () => { clearTimeout(t); reject(opts.signal!.reason); };
         const t = setTimeout(() => { opts.signal?.removeEventListener("abort", onAbort); resolve(); }, wait);

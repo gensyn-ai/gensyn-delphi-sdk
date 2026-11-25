@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 vi.mock("dotenv", () => ({
   config: () => ({}),
 }));
-import { DelphiClient } from "../../src/client/DelphiClient.js";
+import { DelphiClient, TransactionRevertedError } from "../../src/client/DelphiClient.js";
 import type { DelphiSigner } from "../../src/client/signer.js";
 
 // Test private key (DO NOT USE IN PRODUCTION - this is a well-known test key)
@@ -758,5 +758,83 @@ describe("DelphiClient – competition-testnet network", () => {
 
     const [url] = fetchSpy.mock.calls[0] as [string, unknown];
     expect(url).toBe("https://subgraph.example.com/gn");
+  });
+});
+
+describe("DelphiClient – transaction receipt status", () => {
+  const MARKET = "0x00000000000000000000000000000000000000aa" as const;
+  const HASH = "0x1234" as const;
+  let client: DelphiClient;
+  let simulateContract: ReturnType<typeof vi.fn>;
+  let waitForTransactionReceipt: ReturnType<typeof vi.fn>;
+
+  const receipt = (status: "success" | "reverted") => waitForTransactionReceipt.mockResolvedValue({ status });
+
+  beforeEach(() => {
+    client = new DelphiClient({ apiBaseUrl: "https://api.test", apiKey: "k" });
+    simulateContract = vi.fn();
+    waitForTransactionReceipt = vi.fn();
+    vi.spyOn(client, "resolveGateway").mockResolvedValue("0x00000000000000000000000000000000000000bb");
+    vi.spyOn(client, "getSigner").mockResolvedValue({
+      address: TEST_ADDRESS,
+      publicClient: { simulateContract, waitForTransactionReceipt },
+      walletClient: { writeContract: vi.fn().mockResolvedValue(HASH) },
+    } as any);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const writes = [
+    {
+      name: "buyShares",
+      result: undefined,
+      call: () => client.buyShares({ marketAddress: MARKET, outcomeIdx: 0, sharesOut: 1n, maxTokensIn: 2n }),
+      expected: { transactionHash: HASH },
+    },
+    {
+      name: "sellShares",
+      result: undefined,
+      call: () => client.sellShares({ marketAddress: MARKET, outcomeIdx: 0, sharesIn: 1n, minTokensOut: 0n }),
+      expected: { transactionHash: HASH },
+    },
+    {
+      name: "redeemMarket",
+      result: [3n, 7n],
+      call: () => client.redeemMarket({ marketAddress: MARKET }),
+      expected: { marketAddress: MARKET, transactionHash: HASH, sharesIn: 3n, tokensOut: 7n },
+    },
+    {
+      name: "liquidate",
+      result: [[3n], 7n],
+      call: () => client.liquidate({ marketAddress: MARKET, outcomeIndices: [0] }),
+      expected: { marketAddress: MARKET, transactionHash: HASH, sharesIn: [3n], totalTokensOut: 7n },
+    },
+  ];
+
+  for (const w of writes) {
+    it(`${w.name} throws TransactionRevertedError on a reverted receipt`, async () => {
+      simulateContract.mockResolvedValue({ result: w.result });
+      receipt("reverted");
+      const err = await w.call().catch((e) => e);
+      expect(err).toBeInstanceOf(TransactionRevertedError);
+      expect(err).toMatchObject({ transactionHash: HASH });
+      expect(err.message).toContain(HASH);
+    });
+
+    it(`${w.name} returns today's result on a success receipt`, async () => {
+      simulateContract.mockResolvedValue({ result: w.result });
+      receipt("success");
+      expect(await w.call()).toEqual(w.expected);
+    });
+  }
+
+  it("redeemPositions marks a reverted market failed and adds nothing to totalTokensOut", async () => {
+    simulateContract.mockResolvedValue({ result: [3n, 7n] });
+    receipt("reverted");
+    const res = await client.redeemPositions({ marketAddresses: [MARKET] });
+    expect(res.totalTokensOut).toBe(0n);
+    expect(res.results).toEqual([{ marketAddress: MARKET, success: false, error: `Transaction ${HASH} reverted` }]);
   });
 });

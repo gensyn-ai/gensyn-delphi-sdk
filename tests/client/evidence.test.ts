@@ -159,4 +159,28 @@ describe("EvidenceClient", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
     vi.useRealTimers();
   });
+
+  it("waitForSubmission times out while a request is in flight", async () => {
+    // Like real fetch: answers after 200 ms unless the signal aborts first.
+    const slow = (ms: number) =>
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((resolve, reject) => {
+            const t = setTimeout(() => resolve(json(200, sub("judged"))), ms);
+            init.signal?.addEventListener("abort", () => { clearTimeout(t); reject(init.signal!.reason); });
+          }),
+      );
+    const late = new EvidenceClient({ baseUrl: "https://app.test/v1", apiKey: "k", fetch: slow(200) as unknown as typeof fetch });
+    await expect(late.waitForSubmission("s1", { timeoutMs: 25 })).rejects.toThrow("Timed out waiting for submission s1");
+    const fast = new EvidenceClient({ baseUrl: "https://app.test/v1", apiKey: "k", fetch: slow(1) as unknown as typeof fetch });
+    expect((await fast.waitForSubmission("s1", { timeoutMs: 1000 })).data.status).toBe("judged");
+  });
+
+  it("waitForSubmission times out even when fetch ignores the signal", async () => {
+    const fetch = vi.fn(() => new Promise<Response>((resolve) => setTimeout(() => resolve(json(200, sub("judged"))), 200)));
+    const client = new EvidenceClient({ baseUrl: "https://app.test/v1", apiKey: "k", fetch: fetch as unknown as typeof globalThis.fetch });
+    const started = Date.now();
+    await expect(client.waitForSubmission("s1", { timeoutMs: 25 })).rejects.toThrow("Timed out waiting for submission s1");
+    expect(Date.now() - started).toBeLessThan(150);
+  });
 });

@@ -1,5 +1,5 @@
 // ─── Client ──────────────────────────────────────────────────────────────────
-export { DelphiClient } from "./client/DelphiClient.js";
+export { DelphiClient, TransactionRevertedError } from "./client/DelphiClient.js";
 
 // ─── Signer ──────────────────────────────────────────────────────────────────
 export { createPrivateKeySigner, createCdpSigner } from "./client/signer.js";

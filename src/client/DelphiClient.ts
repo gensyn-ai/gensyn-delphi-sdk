@@ -44,7 +44,7 @@ import {
 import { TokenClient } from "./token.js";
 import { WalletClient } from "./wallet.js";
 import { SubgraphClient } from "./subgraph.js";
-import type { Abi } from "viem";
+import type { Abi, PublicClient } from "viem";
 import { ABI as DYNAMIC_PARIMUTUEL_GATEWAY_ABI } from "../abi/DynamicParimutuelGateway.js";
 import { ABI as DELPHI_FACTORY_ABI } from "../abi/DelphiFactory.js";
 import { ABI as ERC20_ABI } from "../abi/ERC20.js";
@@ -130,6 +130,22 @@ const NETWORK_DEFAULTS: Record<Network, Partial<DelphiClientConfig>> = {
     delphiAppUrl: "https://agent-competition.gensyn.ai"
   },
 };
+
+/** Thrown by an on-chain write whose transaction was mined but reverted. */
+export class TransactionRevertedError extends Error {
+  constructor(readonly transactionHash: `0x${string}`) {
+    super(`Transaction ${transactionHash} reverted`);
+    this.name = "TransactionRevertedError";
+  }
+}
+
+async function waitForSuccess(
+  publicClient: Pick<PublicClient, "waitForTransactionReceipt">,
+  hash: `0x${string}`,
+): Promise<void> {
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new TransactionRevertedError(hash);
+}
 
 /**
  * DelphiClient — on-chain write operations for the Delphi prediction market.
@@ -536,7 +552,7 @@ export class DelphiClient {
     await publicClient.simulateContract({ account: address, ...contractCall });
 
     const transactionHash = await walletClient.writeContract(contractCall);
-    await publicClient.waitForTransactionReceipt({ hash: transactionHash });
+    await waitForSuccess(publicClient, transactionHash);
 
     return { transactionHash };
   }
@@ -560,7 +576,7 @@ export class DelphiClient {
     await publicClient.simulateContract({ account: address, ...contractCall });
 
     const transactionHash = await walletClient.writeContract(contractCall);
-    await publicClient.waitForTransactionReceipt({ hash: transactionHash });
+    await waitForSuccess(publicClient, transactionHash);
 
     return { transactionHash };
   }
@@ -586,7 +602,7 @@ export class DelphiClient {
     const [sharesIn, tokensOut] = result as [bigint, bigint];
 
     const transactionHash = await walletClient.writeContract(contractCall);
-    await publicClient.waitForTransactionReceipt({ hash: transactionHash });
+    await waitForSuccess(publicClient, transactionHash);
 
     return {
       marketAddress: params.marketAddress,
@@ -666,7 +682,7 @@ export class DelphiClient {
     const [sharesIn, totalTokensOut] = result as [bigint[], bigint];
 
     const transactionHash = await walletClient.writeContract(contractCall);
-    await publicClient.waitForTransactionReceipt({ hash: transactionHash });
+    await waitForSuccess(publicClient, transactionHash);
 
     return {
       marketAddress: params.marketAddress,
