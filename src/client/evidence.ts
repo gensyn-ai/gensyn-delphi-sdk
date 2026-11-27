@@ -47,16 +47,25 @@ export interface EntryState {
 }
 
 export interface EvidenceLimits {
+  /** The hourly submit limit. */
+  submitsPerHour: number;
+  /** Submissions you may make per market, for your tier. */
+  submissionsPerMarket: number;
   submitsLeftThisHour: number;
   hourEndsAt: string;
-  dailyCapLeft: number;
-  dailyCapResetAt: string;
+  dailyCapLeft: string;
+  dailyCapResetAt: string | null;
+  requestId: string;
 }
 
+/** Give at least one of `note`, `links` or `files`. */
 export interface SubmitEvidenceParams {
-  note: string;
+  note?: string;
   links?: string[];
-  /** Up to 3 files. */
+  /**
+   * At most 3 items in total: the note, each link and each file count as 1.
+   * Files: PNG, JPEG, WebP, PDF, TXT, DOC, DOCX, CSV; 10 MB in total; 20 pages per PDF.
+   */
   files?: Blob[];
   marketAddress?: string;
   /** Sent as `Idempotency-Key`. Default: a fresh UUID. Reuse it to retry the same submit safely. */
@@ -140,7 +149,7 @@ export class TermsNotAcceptedError extends EvidenceApiError {
 }
 
 export interface EvidenceClientConfig {
-  /** Base URL including `/v1`, e.g. `https://<Delphi app domain>/v1`. */
+  /** Base URL including `/v1`, e.g. `https://delphi.fyi/v1`. */
   baseUrl: string;
   /** Sent as `Authorization: Bearer`. */
   apiKey: string;
@@ -179,8 +188,11 @@ export class EvidenceClient {
 
   /** `POST /submissions`. The account must have accepted the current terms, else it throws `TermsNotAcceptedError`. A 200 with `status: "rejected"` is returned as data, not thrown. */
   submitEvidence(p: SubmitEvidenceParams): Promise<EvidenceResult<Submission>> {
+    if (!p.note && !p.links?.length && !p.files?.length) {
+      return Promise.reject(new Error("submitEvidence needs at least one of note, links or files"));
+    }
     const form = new FormData();
-    form.append("note", p.note);
+    if (p.note) form.append("note", p.note);
     for (const l of p.links ?? []) form.append("links[]", l);
     for (const f of p.files ?? []) form.append("files", f);
     if (p.marketAddress) form.append("marketAddress", p.marketAddress);

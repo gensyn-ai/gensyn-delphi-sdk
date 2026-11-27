@@ -12,7 +12,7 @@ const json = (body: unknown, headers: Record<string, string> = {}) =>
 describe("evidence starter", () => {
   it("picks open markets in the 20% to 80% band before the cutoff", () => {
     const picked = pickMarkets([
-      card("0xlow", 0.19), card("0xa", 0.2), card("0xb", 55), card("0xc", 0.8), card("0xhigh", 0.81),
+      card("0xlow", 0.19), card("0xa", 0.2), card("0xb", 0.55), card("0xc", 0.8), card("0xhigh", 0.81),
       card("0xsettled", 0.5, { status: "settled" }),
       card("0xcutoff", 0.5, { evidenceCutoffAt: "2000-01-01T00:00:00Z" }),
     ]);

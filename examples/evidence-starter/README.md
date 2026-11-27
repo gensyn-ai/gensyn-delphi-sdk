@@ -16,7 +16,7 @@ From the repo root, after `npm install`:
 
 ```bash
 COMPETITION_SITE_URL=https://<competition site> \
-DELPHI_API_URL=https://<Delphi app domain>/v1 \
+DELPHI_API_URL=https://delphi.fyi/v1 \
 DELPHI_API_ACCESS_KEY=<your key> \
 FACT="On 2026-11-16 the agency published the October figure: 3.1%." \
 FACT_SOURCE=https://example.com/release \

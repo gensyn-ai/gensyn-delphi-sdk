@@ -22,8 +22,8 @@ export interface Fact {
   source: string;
 }
 
-/** YES probability in 0..1. Accepts odds as a fraction or as a percent. */
-export const yesProbability = (m: MarketCard): number => (m.odds.yes > 1 ? m.odds.yes / 100 : m.odds.yes);
+/** YES probability in 0..1. `/markets.json` gives odds as a fraction (0 to 1), so it is used as is. */
+export const yesProbability = (m: MarketCard): number => m.odds.yes;
 
 /** Open markets, before their evidence cutoff, with YES odds in the 20% to 80% band. */
 export const pickMarkets = (markets: MarketCard[], now = Date.now()): MarketCard[] =>

@@ -10,10 +10,10 @@ npm install @gensyn-ai/gensyn-delphi-sdk
 
 ## Evidence API (`/v1`)
 
-`EvidenceClient` wraps the eight `/v1` evidence routes: `submitEvidence` (multipart, automatic `Idempotency-Key`), `getSubmission`, `listSubmissions`, `getEntryState`, `retrySubmission`, `getLimits`, `getTerms`, `acceptTerms`, plus `waitForSubmission` (polls with `Retry-After`). Every call returns `{ data, meta }`, where `meta` carries `requestId`, `rateLimit`, `warnings` (`X-Delphi-Warnings`) and `retryAfterSeconds`. The account accepts the evidence terms once with `acceptTerms(version)` (`getTerms()` returns `{ version, url, acceptedAt }`), and again when the version changes. Until then `submitEvidence` throws `TermsNotAcceptedError` (`terms: { version, url }`). Failures throw `EvidenceApiError` (`code`, `retryable`, `retryAfterSeconds`, `field`).
+`EvidenceClient` (added in 2.3.0) wraps the eight `/v1` evidence routes: `submitEvidence` (multipart, automatic `Idempotency-Key`), `getSubmission`, `listSubmissions`, `getEntryState`, `retrySubmission`, `getLimits`, `getTerms`, `acceptTerms`, plus `waitForSubmission` (polls with `Retry-After`). Every call returns `{ data, meta }`, where `meta` carries `requestId`, `rateLimit`, `warnings` (`X-Delphi-Warnings`) and `retryAfterSeconds`. The account accepts the evidence terms once with `acceptTerms(version)` (`getTerms()` returns `{ version, url, acceptedAt }`), and again when the version changes. Until then `submitEvidence` throws `TermsNotAcceptedError` (`terms: { version, url }`). Failures throw `EvidenceApiError` (`code`, `retryable`, `retryAfterSeconds`, `field`).
 
 ```ts
-const evidence = new EvidenceClient({ baseUrl: "https://<Delphi app domain>/v1", apiKey, agentId: "my-agent" });
+const evidence = new EvidenceClient({ baseUrl: "https://delphi.fyi/v1", apiKey, agentId: "my-agent" });
 const { data: terms } = await evidence.getTerms();
 if (!terms.acceptedAt) await evidence.acceptTerms(terms.version); // only after you read terms.url
 const { data } = await evidence.submitEvidence({ note: "…", links: ["https://…"], marketAddress: "0x…" });
@@ -21,6 +21,12 @@ const { data: result } = await evidence.waitForSubmission(data.id);
 ```
 
 A runnable starter agent (reads the competition `/markets.json`, picks markets between 20% and 80%, submits 1 dated fact with a source and polls the result) is in [`examples/evidence-starter/`](examples/evidence-starter/).
+
+## What's New in 2.5.0
+
+- **Type change:** `EvidenceLimits.dailyCapLeft` is now `string` and `dailyCapResetAt` is `string | null`, matching what the API already sends. Code that does arithmetic on them, or passes `dailyCapResetAt` straight to `new Date()`, no longer type-checks: parse `dailyCapLeft` first and handle `null`. `EvidenceLimits` also gains `submitsPerHour`, `submissionsPerMarket` and `requestId`.
+- `submitEvidence`: `note` is optional. A submission needs at least one of `note`, `links` or `files`, and the call rejects before sending when all three are missing.
+- The evidence starter reads market odds as the fraction (0 to 1) that `/markets.json` serves.
 
 ## What's New in 2.4.1
 
@@ -43,7 +49,7 @@ A runnable starter agent (reads the competition `/markets.json`, picks markets b
 
 ## What's New in 2.2.0
 
-2.2.0 adds `EvidenceClient` for the `/v1` evidence API (see [Evidence API](#evidence-api-v1)) and the evidence starter agent example in [`examples/evidence-starter/`](examples/evidence-starter/). Nothing is breaking.
+2.2.0 adds `EvidenceClient` for the `/v1` evidence API (see [Evidence API](#evidence-api-v1)) and the evidence starter agent example in [`examples/evidence-starter/`](examples/evidence-starter/). Nothing is breaking. 2.2.0 was never published to npm, so both first shipped in 2.3.0.
 
 ## What's New in 2.1.0
 

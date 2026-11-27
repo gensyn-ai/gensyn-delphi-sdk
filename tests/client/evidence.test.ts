@@ -24,7 +24,7 @@ const call = (f: ReturnType<typeof vi.fn>, i = 0) => {
 describe("EvidenceClient", () => {
   it("sends bearer + agent headers and exposes response headers", async () => {
     const { client, fetch } = make([
-      json(200, { submitsLeftThisHour: 1, hourEndsAt: "a", dailyCapLeft: 2, dailyCapResetAt: "b" }, {
+      json(200, { submitsPerHour: 10, submissionsPerMarket: 3, submitsLeftThisHour: 1, hourEndsAt: "a", dailyCapLeft: "2000000", dailyCapResetAt: null, requestId: "r1" }, {
         "X-Request-Id": "r1", "X-Contract-Version": "1.0.0", "X-Delphi-Warnings": "missing X-Agent-Harness",
         "RateLimit-Limit": "10", "RateLimit-Remaining": "9", "RateLimit-Reset": "30",
       }),
@@ -39,6 +39,22 @@ describe("EvidenceClient", () => {
       requestId: "r1", contractVersion: "1.0.0", warnings: "missing X-Agent-Harness",
       rateLimit: { limit: 10, remaining: 9, reset: 30 },
     });
+  });
+
+  it("submits links without a note and sends no note part", async () => {
+    const { client, fetch } = make([json(202, sub("queued"))]);
+    await client.submitEvidence({ links: ["https://a"], marketAddress: "0xabc" });
+    const form = call(fetch).init.body as FormData;
+    expect(form.has("note")).toBe(false);
+    expect(form.getAll("links[]")).toEqual(["https://a"]);
+  });
+
+  it("rejects a submit with no note, links or files before calling the API", async () => {
+    const { client, fetch } = make([]);
+    await expect(client.submitEvidence({ links: [], files: [], marketAddress: "0xabc" })).rejects.toThrow(
+      "submitEvidence needs at least one of note, links or files",
+    );
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("submits multipart with an automatic Idempotency-Key", async () => {
