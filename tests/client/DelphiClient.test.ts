@@ -732,7 +732,7 @@ describe("DelphiClient – competition-testnet network", () => {
     });
   });
 
-  it("keeps market-creator economics on testnet", async () => {
+  it("omits market-creator economics on testnet (its LMSR gateway emits the narrow event)", async () => {
     fetchSpy.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -741,7 +741,24 @@ describe("DelphiClient – competition-testnet network", () => {
         { status: 200 },
       ),
     );
-    const client = new DelphiClient({ network: "testnet" });
+    // Testnet has no default subgraph since the move to Conduit; pass one.
+    const client = new DelphiClient({ network: "testnet", subgraphUrl: "https://subgraph.example.com/gn" });
+    await client.getSubgraph().getMarketSettlement("0xmkt");
+
+    const [, init] = fetchSpy.mock.calls[0] as [unknown, any];
+    expect(JSON.parse(init.body as string).query).not.toContain("marketCreatorReward");
+  });
+
+  it("keeps market-creator economics on mainnet", async () => {
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: { gatewayMarketSettleds: [], gatewayMarketFaileds: [], marketResolutionRequesteds: [] },
+        }),
+        { status: 200 },
+      ),
+    );
+    const client = new DelphiClient({ network: "mainnet" });
     await client.getSubgraph().getMarketSettlement("0xmkt");
 
     const [, init] = fetchSpy.mock.calls[0] as [unknown, any];

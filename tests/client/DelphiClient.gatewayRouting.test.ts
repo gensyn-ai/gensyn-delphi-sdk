@@ -7,11 +7,12 @@ vi.mock("dotenv", () => ({
 }));
 import { DelphiClient } from "../../src/client/DelphiClient.js";
 
-// Testnet network defaults — the two parallel deployments.
-const AUTOMATED_GATEWAY = "0x22ea355D7218Dc86b4c83732cBbd01f7Ff2332b3";
-const AUTOMATED_FACTORY = "0x97d2b3F0614C8189343A38094629FCE2910b727A";
-const LEGACY_GATEWAY = "0x7b8FDBD187B0Be5e30e48B1995df574A62667147";
-const LEGACY_FACTORY = "0xd03CEC55802f0D44D844384E1144B25717315E5A";
+// Mainnet network defaults — the two parallel deployments. (Testnet has a single
+// deployment since the move to Conduit, so routing is exercised on mainnet.)
+const AUTOMATED_GATEWAY = "0x982a67aE92D8de361957249fB2BB4a62BCc6A8d5";
+const AUTOMATED_FACTORY = "0x9C73417f79a1361c6aF9Bd828343badEE1b84936";
+const LEGACY_GATEWAY = "0x4e4e85c52E0F414cc67eE88d0C649Ec81698d700";
+const LEGACY_FACTORY = "0x4596d847eA56DCf9A37944c13793Af802Fc5D1eC";
 
 const AUTOMATED_MARKET = "0x00000000000000000000000000000000000000aa" as `0x${string}`;
 const LEGACY_MARKET = "0x00000000000000000000000000000000000000bb" as `0x${string}`;
@@ -46,7 +47,7 @@ describe("DelphiClient — gateway routing", () => {
     delete process.env.DELPHI_LEGACY_FACTORY_CONTRACT;
     delete process.env.DELPHI_NETWORK;
 
-    client = new DelphiClient({ network: "testnet" });
+    client = new DelphiClient({ network: "mainnet" });
 
     multicallSpy = vi.fn();
     readContractSpy = vi.fn();
@@ -144,7 +145,7 @@ describe("DelphiClient — gateway routing", () => {
 
   it("skips routing entirely when gatewayAddress is pinned in config", async () => {
     const pinned = new DelphiClient({
-      network: "testnet",
+      network: "mainnet",
       gatewayAddress: "0x1111111111111111111111111111111111111111",
     });
     const pinnedMulticall = vi.fn();
@@ -162,7 +163,7 @@ describe("DelphiClient — gateway routing", () => {
 
   it("skips routing when DELPHI_GATEWAY_CONTRACT pins the gateway", async () => {
     process.env.DELPHI_GATEWAY_CONTRACT = "0x2222222222222222222222222222222222222222";
-    const pinned = new DelphiClient({ network: "testnet" });
+    const pinned = new DelphiClient({ network: "mainnet" });
     const pinnedMulticall = vi.fn();
     vi.spyOn(pinned, "getSigner").mockResolvedValue({
       address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" as `0x${string}`,
@@ -270,7 +271,7 @@ describe("DelphiClient — gateway routing", () => {
     });
 
     const apiClient = new DelphiClient({
-      network: "testnet",
+      network: "mainnet",
       apiBaseUrl: "https://api.example.com",
       apiKey: "k",
     });

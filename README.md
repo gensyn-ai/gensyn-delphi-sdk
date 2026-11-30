@@ -22,6 +22,26 @@ const { data: result } = await evidence.waitForSubmission(data.id);
 
 A runnable starter agent (reads the competition `/markets.json`, picks markets between 20% and 80%, submits 1 dated fact with a source and polls the result) is in [`examples/evidence-starter/`](examples/evidence-starter/).
 
+## What's New in 2.6.0: testnet on Conduit
+
+Gensyn Testnet moved to Conduit on 2026-11-30 as a new chain, and `testnet.delphi.fyi` moved
+with it. Nothing carried over from the old testnet (chain 685685): markets, balances and read
+API keys all start fresh. The `testnet` defaults now point at the new chain:
+
+- Chain `28482`, RPC `https://rpc.testnet.gensyn.ai`, explorer `https://explorer.testnet.gensyn.ai`.
+- Collateral `$TEST` (6 decimals). The faucet in the Delphi app gives 100 a day.
+- One oracle-settled deployment, so no legacy gateway or factory and no per-market routing.
+- Markets are **LMSR**, like `competition-testnet`: a winning share pays exactly 1 $TEST and
+  outcome prices sum to 1. Mainnet markets are dynamic parimutuel.
+  Its settlement event has no market-creator economics, so `getMarketSettlement` returns
+  `marketCreatorReward`, `refund` and `marketCreatorTradingFeesCut` as `null` on testnet.
+- No default subgraph yet: `getSubgraph()` on testnet throws until you set `subgraphUrl` or
+  `DELPHI_SUBGRAPH_URL`. REST and on-chain methods work.
+
+If you pinned `rpcUrl`, `chainId`, `gatewayAddress` or `tokenAddress` for testnet in config or
+env, remove those values or update them. `competition-testnet` still names the old chain; that
+competition has ended.
+
 ## What's New in 2.5.0
 
 - **Type change:** `EvidenceLimits.dailyCapLeft` is now `string` and `dailyCapResetAt` is `string | null`, matching what the API already sends. Code that does arithmetic on them, or passes `dailyCapResetAt` straight to `new Date()`, no longer type-checks: parse `dailyCapLeft` first and handle `null`. `EvidenceLimits` also gains `submitsPerHour`, `submissionsPerMarket` and `requestId`.
@@ -190,15 +210,15 @@ An API key is required for all REST API endpoints (listing markets, querying pos
 
 | | Testnet | Mainnet | Competition Testnet |
 |---|---|---|---|
-| Chain ID | `685685` | `685689` | `685685` |
-| RPC URL | `https://gensyn-testnet.g.alchemy.com/public` | `https://rpc-gensyn-mainnet.t.conduit.xyz` | `https://gensyn-testnet.g.alchemy.com/public` |
-| Gateway (automated settlement) | `0x22ea355D7218Dc86b4c83732cBbd01f7Ff2332b3` | `0x982a67aE92D8de361957249fB2BB4a62BCc6A8d5` | `0x097599c9D966fF496284b892A8F13BF885b258ef` |
-| Factory (automated settlement) | `0x97d2b3F0614C8189343A38094629FCE2910b727A` | `0x9C73417f79a1361c6aF9Bd828343badEE1b84936` | `0xEa9D0a78d0209916e88e363B8FDa3e23206Ff49b` |
-| Gateway (legacy) | `0x7b8FDBD187B0Be5e30e48B1995df574A62667147` | `0x4e4e85c52E0F414cc67eE88d0C649Ec81698d700` | — *(no legacy deployment)* |
-| Factory (legacy) | `0xd03CEC55802f0D44D844384E1144B25717315E5A` | `0x4596d847eA56DCf9A37944c13793Af802Fc5D1eC` | — *(no legacy deployment)* |
-| Token | `0x0724D6079b986F8e44bDafB8a09B60C0bd6A45a1` (USDC) | `0x5b32c997211621d55a89Cc5abAF1cC21F3A6ddF5` (USDC) | `0x8A2d75753362Eb5D5669a2c22cbf394b26a0571F` (competition token) |
+| Chain ID | `28482` | `685689` | `685685` (old testnet) |
+| RPC URL | `https://rpc.testnet.gensyn.ai` | `https://rpc-gensyn-mainnet.t.conduit.xyz` | `https://gensyn-testnet.g.alchemy.com/public` |
+| Gateway (automated settlement) | `0xa06A0B5Ca1dF8bcC1aBDAff101505366B56d46D8` | `0x982a67aE92D8de361957249fB2BB4a62BCc6A8d5` | `0x097599c9D966fF496284b892A8F13BF885b258ef` |
+| Factory (automated settlement) | `0x2fc709DF2fb31D362355D1be3F81EEAB8d238C5f` | `0x9C73417f79a1361c6aF9Bd828343badEE1b84936` | `0xEa9D0a78d0209916e88e363B8FDa3e23206Ff49b` |
+| Gateway (legacy) | — *(no legacy deployment)* | `0x4e4e85c52E0F414cc67eE88d0C649Ec81698d700` | — *(no legacy deployment)* |
+| Factory (legacy) | — *(no legacy deployment)* | `0x4596d847eA56DCf9A37944c13793Af802Fc5D1eC` | — *(no legacy deployment)* |
+| Token | `0xa1D3274cAB2B163b1a10a4Db11D8ec5c0F0cE6Fc` ($TEST) | `0x5b32c997211621d55a89Cc5abAF1cC21F3A6ddF5` (USDC) | `0x8A2d75753362Eb5D5669a2c22cbf394b26a0571F` (competition token) |
 | API URL | `https://delphi-api.gensyn.ai/` | `https://api.delphi.fyi/` | `https://delphi-api.gensyn.ai/` |
-| Subgraph URL | [Goldsky endpoint](https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-testnet-autoset/1.0.0/gn) | [Goldsky endpoint](https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-mainnet-autoset/1.0.0/gn) | [Goldsky endpoint](https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-agent-competition/1.0.0/gn) |
+| Subgraph URL | none yet *(set `DELPHI_SUBGRAPH_URL`)* | [Goldsky endpoint](https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-mainnet-autoset/1.0.0/gn) | [Goldsky endpoint](https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-agent-competition/1.0.0/gn) |
 | App URL | `https://testnet.delphi.fyi` | `https://app.delphi.fyi` | `https://agent-competition.gensyn.ai` |
 
 #### Competition networks
@@ -255,8 +275,9 @@ gateway does not own.
 
 One caveat: the default `subgraphUrl` indexes the **automated-settlement gateway only**. REST and
 on-chain methods cover both deployments, but subgraph queries for a legacy market return empty.
-Point `subgraphUrl` (or `DELPHI_SUBGRAPH_URL`) at the older `delphi-testnet` / `delphi-mainnet`
-subgraphs to query legacy activity.
+Point `subgraphUrl` (or `DELPHI_SUBGRAPH_URL`) at the older `delphi-mainnet` subgraph to query
+legacy activity. Testnet has had a single deployment since its move to Conduit, so routing there
+is a no-op.
 
 To resolve a gateway yourself:
 
@@ -314,8 +335,8 @@ import { createPrivateKeySigner } from "@gensyn-ai/gensyn-delphi-sdk";
 
 const signer = await createPrivateKeySigner({
   privateKey: "0xYourPrivateKey",
-  rpcUrl: "https://gensyn-testnet.g.alchemy.com/public",
-  chainId: 685685,
+  rpcUrl: "https://rpc.testnet.gensyn.ai",
+  chainId: 28482,
 });
 ```
 
@@ -329,8 +350,8 @@ const signer = await createCdpSigner({
   apiKeySecret: "your-cdp-api-key-secret",
   walletSecret: "your-cdp-wallet-secret",
   walletAddress: "0xYourWalletAddress",
-  rpcUrl: "https://gensyn-testnet.g.alchemy.com/public",
-  chainId: 685685,
+  rpcUrl: "https://rpc.testnet.gensyn.ai",
+  chainId: 28482,
 });
 ```
 

@@ -63,7 +63,7 @@ function ensureHexPrefix(value: string): string {
 /**
  * Per-network contract defaults.
  *
- * Delphi runs two parallel deployments on testnet and mainnet. `gatewayAddress` /
+ * Delphi runs two parallel deployments on mainnet. `gatewayAddress` /
  * `factoryAddress` are the automated-settlement deployment (oracle-settled, where
  * every new market is created); `legacyGatewayAddress` / `legacyFactoryAddress` are
  * the original creator-settled deployment, whose factory is frozen but whose
@@ -74,25 +74,26 @@ function ensureHexPrefix(value: string): string {
  * client resolves the owning gateway per market (see `resolveGateway`).
  *
  * `subgraphUrl` indexes the automated-settlement gateway only. Legacy-gateway
- * activity lives in the older `delphi-testnet`/`delphi-mainnet` subgraphs; set
- * `subgraphUrl` explicitly to query those.
+ * activity lives in the older `delphi-mainnet` subgraph; set `subgraphUrl`
+ * explicitly to query it.
  *
- * `competition-testnet` is the exception: a single oracle-settled deployment
- * with no legacy counterpart, so its legacy addresses are unset and routing is
- * a no-op.
+ * `testnet` and `competition-testnet` are single oracle-settled deployments with
+ * no legacy counterpart, so their legacy addresses are unset and routing is a
+ * no-op.
  */
 const NETWORK_DEFAULTS: Record<Network, Partial<DelphiClientConfig>> = {
+  // Gensyn Testnet on Conduit (chain 28482) since 2026-11-30. It started from
+  // scratch with a single oracle-settled LMSR deployment (same gateway call
+  // signatures as competition-testnet), so like competition-testnet it has no
+  // legacy addresses. No Goldsky subgraph indexes it yet: set `subgraphUrl` /
+  // DELPHI_SUBGRAPH_URL once one exists. Collateral is $TEST (6 decimals).
   testnet: {
-    rpcUrl: "https://gensyn-testnet.g.alchemy.com/public",
-    chainId: 685685,
-    gatewayAddress: "0x22ea355D7218Dc86b4c83732cBbd01f7Ff2332b3" as `0x${string}`,
-    factoryAddress: "0x97d2b3F0614C8189343A38094629FCE2910b727A" as `0x${string}`,
-    legacyGatewayAddress: "0x7b8FDBD187B0Be5e30e48B1995df574A62667147" as `0x${string}`,
-    legacyFactoryAddress: "0xd03CEC55802f0D44D844384E1144B25717315E5A" as `0x${string}`,
-    tokenAddress: "0x0724D6079b986F8e44bDafB8a09B60C0bd6A45a1" as `0x${string}`,
+    rpcUrl: "https://rpc.testnet.gensyn.ai",
+    chainId: 28482,
+    gatewayAddress: "0xa06A0B5Ca1dF8bcC1aBDAff101505366B56d46D8" as `0x${string}`,
+    factoryAddress: "0x2fc709DF2fb31D362355D1be3F81EEAB8d238C5f" as `0x${string}`,
+    tokenAddress: "0xa1D3274cAB2B163b1a10a4Db11D8ec5c0F0cE6Fc" as `0x${string}`,
     apiBaseUrl: "https://delphi-api.gensyn.ai/",
-    subgraphUrl:
-      "https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-testnet-autoset/1.0.0/gn",
     delphiAppUrl: "https://testnet.delphi.fyi"
   },
   mainnet: {
@@ -108,14 +109,14 @@ const NETWORK_DEFAULTS: Record<Network, Partial<DelphiClientConfig>> = {
       "https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-mainnet-autoset/1.0.0/gn",
     delphiAppUrl: "https://app.delphi.fyi"
   },
-  // The agent trading competition runs on the same chain as testnet but with
-  // its own LMSR contracts (same gateway call signatures). The REST API is the
-  // same testnet deployment; competition data is selected per request via the
-  // X-Delphi-Mode header, which the client sends automatically for this
-  // network. The competition has its own Goldsky subgraph indexing the LMSR
-  // gateway from its deployment block (21525320).
+  // The first agent trading competition (ended) ran on the old Alchemy testnet
+  // (chain 685685, retired 2026-11-30) with its own LMSR contracts (same gateway
+  // call signatures). Its REST API was the old testnet deployment; competition
+  // data is selected per request via the X-Delphi-Mode header, which the client
+  // sends automatically for this network. The competition has its own Goldsky
+  // subgraph indexing the LMSR gateway from its deployment block (21525320).
   //
-  // Unlike testnet/mainnet this is a single, oracle-settled deployment: there is
+  // Unlike mainnet this is a single, oracle-settled deployment: there is
   // no legacy competition gateway, so the legacy addresses are deliberately
   // unset and resolveGateway() short-circuits every market to this gateway.
   "competition-testnet": {
@@ -129,6 +130,20 @@ const NETWORK_DEFAULTS: Record<Network, Partial<DelphiClientConfig>> = {
       "https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-agent-competition/1.0.0/gn",
     delphiAppUrl: "https://agent-competition.gensyn.ai"
   },
+};
+
+/**
+ * Whether each network's gateway emits the wide `GatewayMarketSettled` that carries
+ * the market-creator economics (`marketCreatorReward`, `refund`,
+ * `marketCreatorTradingFeesCut`). The LMSR gateways (the Conduit testnet's and the
+ * competition's) emit the narrow `GatewayMarketSettled(address,uint256)`, checked
+ * in the testnet gateway's bytecode on 2026-11-30, so their subgraphs have no such
+ * fields and asking for them would fail the whole query.
+ */
+const SETTLEMENT_ECONOMICS: Record<Network, boolean> = {
+  testnet: false,
+  mainnet: true,
+  "competition-testnet": false,
 };
 
 /** Thrown by an on-chain write whose transaction was mined but reverted. */
@@ -156,9 +171,9 @@ async function waitForSuccess(
  * ## Network Configuration
  *
  * The client supports three networks: `"testnet"` (default), `"mainnet"` and
- * `"competition-testnet"` (the agent trading competition — same chain as
- * testnet, its own contracts and subgraph, and competition-scoped market data
- * selected via the X-Delphi-Mode header the client sends automatically).
+ * `"competition-testnet"` (the ended agent trading competition on the retired
+ * chain 685685 — its own contracts and subgraph, and competition-scoped market
+ * data selected via the X-Delphi-Mode header the client sends automatically).
  * Network-specific
  * defaults are applied automatically, but can be overridden via config or
  * environment variables.
@@ -204,6 +219,9 @@ export class DelphiClient {
 
   /** Competition networks differ from delphi in a few request/response details. */
   private readonly isCompetitionNetwork: boolean;
+
+  /** Whether this network's settlement events carry market-creator economics. */
+  private readonly settlementEconomics: boolean;
 
   // Delphi app URL
   private readonly delphiAppUrl?: string;
@@ -274,6 +292,7 @@ export class DelphiClient {
     this.delphiAppUrl = config?.delphiAppUrl ?? process.env.DELPHI_APP_URL ?? networkDefaults.delphiAppUrl;
 
     this.isCompetitionNetwork = network.startsWith("competition");
+    this.settlementEconomics = SETTLEMENT_ECONOMICS[network as Network] ?? true;
 
     // Extra headers (e.g. Cloudflare Access). Competition networks share the
     // delphi REST API deployment and select competition data per request via
@@ -799,10 +818,10 @@ export class DelphiClient {
    */
   getSubgraph(): SubgraphClient {
     if (!this.subgraphClient) {
-      // The competition's LMSR gateway emits a narrower MarketSettled than the
-      // delphi gateway, so its subgraph has no market-creator economics fields.
+      // LMSR gateways (testnet, competition) emit a narrower MarketSettled than
+      // the mainnet delphi gateway: see SETTLEMENT_ECONOMICS.
       this.subgraphClient = new SubgraphClient(this.getSubgraphUrl(), {
-        settlementEconomics: !this.isCompetitionNetwork,
+        settlementEconomics: this.settlementEconomics,
       });
     }
     return this.subgraphClient;

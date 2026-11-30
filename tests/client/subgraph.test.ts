@@ -285,13 +285,18 @@ describe("DelphiClient – Subgraph integration", () => {
   });
 
   it("getSubgraph() should return a SubgraphClient using the network default URL", () => {
-    const client = new DelphiClient();
+    const client = new DelphiClient({ network: "mainnet" });
     const subgraph = client.getSubgraph();
     expect(subgraph).toBeInstanceOf(SubgraphClient);
   });
 
+  it("getSubgraph() on testnet asks for a subgraph URL (none indexes chain 28482 yet)", () => {
+    const client = new DelphiClient({ network: "testnet" });
+    expect(() => client.getSubgraph()).toThrow("Requires subgraphUrl");
+  });
+
   it("getSubgraph() should return the same instance on repeated calls", () => {
-    const client = new DelphiClient();
+    const client = new DelphiClient({ network: "mainnet" });
     const a = client.getSubgraph();
     const b = client.getSubgraph();
     expect(a).toBe(b);
