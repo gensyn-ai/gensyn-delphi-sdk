@@ -9,6 +9,7 @@ import type {
 import type { DelphiSigner } from "./signer.js";
 import type { Abi } from "viem";
 import { ABI as ERC20_ABI } from "../abi/ERC20.js";
+import { waitForSuccess } from "./transaction.js";
 
 /**
  * TokenClient — handles ERC-20 token operations for Delphi markets.
@@ -56,7 +57,7 @@ export class TokenClient {
     await publicClient.simulateContract({ account: address, ...contractCall });
 
     const transactionHash = await walletClient.writeContract(contractCall);
-    await publicClient.waitForTransactionReceipt({ hash: transactionHash });
+    await waitForSuccess(publicClient, transactionHash);
 
     return { transactionHash };
   }

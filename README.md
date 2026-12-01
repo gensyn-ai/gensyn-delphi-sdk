@@ -22,6 +22,10 @@ const { data: result } = await evidence.waitForSubmission(data.id);
 
 A runnable starter agent (reads the competition `/markets.json`, picks markets between 20% and 80%, submits 1 dated fact with a source and polls the result) is in [`examples/evidence-starter/`](examples/evidence-starter/).
 
+## What's New in 2.6.1
+
+- **Behavior change:** `approveToken` and `ensureTokenApproval` now throw `TransactionRevertedError` (with `transactionHash`) when the approval transaction is mined but reverts. Before, they returned as if it had succeeded, and `ensureTokenApproval` reported the requested amount as `allowance` while the real allowance did not change. This finishes the 2.4.1 change, which covered the other writes.
+
 ## What's New in 2.6.0: testnet on Conduit
 
 Gensyn Testnet moved to Conduit on 2026-11-30 as a new chain, and `testnet.delphi.fyi` moved

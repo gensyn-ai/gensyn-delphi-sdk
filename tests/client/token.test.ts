@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { TokenClient } from "../../src/client/token.js";
+import { TransactionRevertedError } from "../../src/client/transaction.js";
 import type { DelphiSigner } from "../../src/client/signer.js";
 
 describe("TokenClient", () => {
@@ -17,7 +18,7 @@ describe("TokenClient", () => {
       publicClient: {
         readContract: vi.fn(),
         simulateContract: vi.fn().mockResolvedValue({}),
-        waitForTransactionReceipt: vi.fn().mockResolvedValue({}),
+        waitForTransactionReceipt: vi.fn().mockResolvedValue({ status: "success" }),
       } as any,
     };
   };
@@ -164,5 +165,17 @@ describe("TokenClient", () => {
 
     const writeCall = (mockSigner.walletClient.writeContract as any).mock.calls[0][0] as Record<string, unknown>;
     expect(writeCall.args).toEqual([mockMarketAddress, customApproveAmount]);
+  });
+  it("approveToken() and ensureTokenApproval() throw TransactionRevertedError on a reverted receipt", async () => {
+    (mockSigner.publicClient.waitForTransactionReceipt as any).mockResolvedValue({ status: "reverted" });
+    (mockSigner.publicClient.readContract as any).mockResolvedValue(0n);
+    const client = new TokenClient(getSigner, getGatewayAddress, getTokenAddress);
+
+    await expect(client.approveToken({ marketAddress: mockMarketAddress, amount: 10n })).rejects.toBeInstanceOf(
+      TransactionRevertedError,
+    );
+    await expect(
+      client.ensureTokenApproval({ marketAddress: mockMarketAddress, minimumAmount: 10n, approveAmount: 10n }),
+    ).rejects.toBeInstanceOf(TransactionRevertedError);
   });
 });

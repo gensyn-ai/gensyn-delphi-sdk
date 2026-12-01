@@ -42,9 +42,10 @@ import {
   type DelphiSigner,
 } from "./signer.js";
 import { TokenClient } from "./token.js";
+import { TransactionRevertedError, waitForSuccess } from "./transaction.js";
 import { WalletClient } from "./wallet.js";
 import { SubgraphClient } from "./subgraph.js";
-import type { Abi, PublicClient } from "viem";
+import type { Abi } from "viem";
 import { ABI as DYNAMIC_PARIMUTUEL_GATEWAY_ABI } from "../abi/DynamicParimutuelGateway.js";
 import { ABI as DELPHI_FACTORY_ABI } from "../abi/DelphiFactory.js";
 import { ABI as ERC20_ABI } from "../abi/ERC20.js";
@@ -146,21 +147,7 @@ const SETTLEMENT_ECONOMICS: Record<Network, boolean> = {
   "competition-testnet": false,
 };
 
-/** Thrown by an on-chain write whose transaction was mined but reverted. */
-export class TransactionRevertedError extends Error {
-  constructor(readonly transactionHash: `0x${string}`) {
-    super(`Transaction ${transactionHash} reverted`);
-    this.name = "TransactionRevertedError";
-  }
-}
-
-async function waitForSuccess(
-  publicClient: Pick<PublicClient, "waitForTransactionReceipt">,
-  hash: `0x${string}`,
-): Promise<void> {
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
-  if (receipt.status !== "success") throw new TransactionRevertedError(hash);
-}
+export { TransactionRevertedError };
 
 /**
  * DelphiClient — on-chain write operations for the Delphi prediction market.
