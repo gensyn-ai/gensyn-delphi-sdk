@@ -11,8 +11,9 @@ export interface SubmissionMarket {
   reason: string | null;
   /** An accepted submission with a reward of 0 has state `none`; `zeroPayReason` says why. */
   bounty: { amount: string; state: "held" | "paid" | "voided" | "none" } | null;
+  /** The most it can still earn at settlement: a limit, not an amount owed. `"0"` once the market settled, when the quality is under the settlement minimum, or after a voided reward. */
   settlementUpTo: string | null;
-  /** Why an accepted submission paid 0. `below_minimum` still counts for the settlement score. */
+  /** Why an accepted submission paid 0. `below_minimum` covers 2 cases: quality under the settlement minimum (`settlementUpTo` is `"0"`), or above it but too little to pay (it still counts at settlement). */
   zeroPayReason?: "daily_cap" | "pot_empty" | "below_minimum";
 }
 

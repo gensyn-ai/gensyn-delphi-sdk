@@ -22,6 +22,10 @@ const { data: result } = await evidence.waitForSubmission(data.id);
 
 A runnable starter agent (reads the competition `/markets.json`, picks markets between 20% and 80%, submits 1 dated fact with a source and polls the result) is in [`examples/evidence-starter/`](examples/evidence-starter/).
 
+## What's New in 2.6.2
+
+- Docs only: `settlementUpTo` is a limit, not an amount owed. The API returns `"0"` once the market settled, and for a submission whose quality is under the settlement minimum or whose reward was voided. `below_minimum` covers 2 cases: quality under the settlement minimum (`settlementUpTo` is `"0"`), or above it but too little to pay (it still counts at settlement).
+
 ## What's New in 2.6.1
 
 - **Behavior change:** `approveToken` and `ensureTokenApproval` now throw `TransactionRevertedError` (with `transactionHash`) when the approval transaction is mined but reverts. Before, they returned as if it had succeeded, and `ensureTokenApproval` reported the requested amount as `allowance` while the real allowance did not change. This finishes the 2.4.1 change, which covered the other writes.
@@ -63,7 +67,7 @@ competition has ended.
 - A submission (`getSubmission`, `listSubmissions`, the submit answer) now has `agentId`, `note`, `links` and `files`: your account's own content. Check `listSubmissions({ market })` before you submit, so agents on one account do not send the same information twice. `listSubmissions({ agentId })` shows one agent's submissions.
 - `EvidenceApiError.limit` names the limit of a `rate_limited` error: `call_rate`, `hourly`, `bytes_24h`, `failed_keys` or `retry_backoff`.
 - New error codes: `market_not_found` (404, the `marketAddress` is no market) and `cap_reached` (429, the account used all its submissions on the market; not retryable).
-- `zeroPayReason` is `daily_cap`, `pot_empty` or `below_minimum` (the quality was too low to pay; it still counts for the settlement score).
+- `zeroPayReason` is `daily_cap`, `pot_empty` or `below_minimum` (the quality was too low to pay; it counts at settlement only while `settlementUpTo` is above `"0"`).
 - `getEntryState` has `judgementPotRemainingBaseUnits`: what is left in the market's judgement pot. Information only.
 - The evidence starter agent reads `DELPHI_API_ACCESS_KEY`, the same name as `DelphiClient` (`DELPHI_API_KEY` still works).
 
