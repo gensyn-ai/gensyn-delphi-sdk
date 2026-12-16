@@ -64,19 +64,22 @@ function ensureHexPrefix(value: string): string {
 /**
  * Per-network contract defaults.
  *
- * Delphi runs two parallel deployments on mainnet. `gatewayAddress` /
- * `factoryAddress` are the automated-settlement deployment (oracle-settled, where
- * every new market is created); `legacyGatewayAddress` / `legacyFactoryAddress` are
- * the original creator-settled deployment, whose factory is frozen but whose
- * existing markets still hold redeemable positions.
+ * Delphi runs three parallel deployments on mainnet. `gatewayAddress` /
+ * `factoryAddress` are the automated-settlement deployment (oracle-settled);
+ * `legacyGatewayAddress` / `legacyFactoryAddress` are the original creator-settled
+ * deployment, whose factory is frozen but whose existing markets still hold
+ * redeemable positions; `lmsrGatewayAddress` / `lmsrFactoryAddress` are the LMSR
+ * deployment.
  *
  * Each gateway only accepts markets from its own factory — passing the other
  * deployment's market reverts with `MarketProxyNotDeployedByFactory` — so the
  * client resolves the owning gateway per market (see `resolveGateway`).
  *
- * `subgraphUrl` indexes the automated-settlement gateway only. Legacy-gateway
- * activity lives in the older `delphi-mainnet` subgraph; set `subgraphUrl`
- * explicitly to query it.
+ * `subgraphUrl` indexes the automated-settlement gateway only, and
+ * `lmsrSubgraphUrl` indexes the LMSR gateway. The per-market subgraph methods
+ * (`getMarketTrades`, `getMarketSettlement`, `getSubgraphForMarket`) pick between
+ * them by the market's gateway. Legacy-gateway activity lives in the older
+ * `delphi-mainnet` subgraph; set `subgraphUrl` explicitly to query it.
  *
  * `testnet` and `competition-testnet` are single oracle-settled deployments with
  * no legacy counterpart, so their legacy addresses are unset and routing is a
@@ -86,8 +89,8 @@ const NETWORK_DEFAULTS: Record<Network, Partial<DelphiClientConfig>> = {
   // Gensyn Testnet on Conduit (chain 28482) since 2026-11-30. It started from
   // scratch with a single oracle-settled LMSR deployment (same gateway call
   // signatures as competition-testnet), so like competition-testnet it has no
-  // legacy addresses. No Goldsky subgraph indexes it yet: set `subgraphUrl` /
-  // DELPHI_SUBGRAPH_URL once one exists. Collateral is $TEST (6 decimals).
+  // legacy addresses. Its Goldsky subgraph is delphi-testnet-lmsr. Collateral is
+  // $TEST (6 decimals).
   testnet: {
     rpcUrl: "https://rpc.testnet.gensyn.ai",
     chainId: 28482,
@@ -95,6 +98,8 @@ const NETWORK_DEFAULTS: Record<Network, Partial<DelphiClientConfig>> = {
     factoryAddress: "0x2fc709DF2fb31D362355D1be3F81EEAB8d238C5f" as `0x${string}`,
     tokenAddress: "0xa1D3274cAB2B163b1a10a4Db11D8ec5c0F0cE6Fc" as `0x${string}`,
     apiBaseUrl: "https://delphi-api.gensyn.ai/",
+    subgraphUrl:
+      "https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-testnet-lmsr/1.0.0/gn",
     delphiAppUrl: "https://testnet.delphi.fyi"
   },
   mainnet: {
@@ -104,10 +109,15 @@ const NETWORK_DEFAULTS: Record<Network, Partial<DelphiClientConfig>> = {
     factoryAddress: "0x9C73417f79a1361c6aF9Bd828343badEE1b84936" as `0x${string}`,
     legacyGatewayAddress: "0x4e4e85c52E0F414cc67eE88d0C649Ec81698d700" as `0x${string}`,
     legacyFactoryAddress: "0x4596d847eA56DCf9A37944c13793Af802Fc5D1eC" as `0x${string}`,
+    lmsrGatewayAddress: "0x7fd914D05D1FE4Fa3EC84E2Cd1D81be6CBe03747" as `0x${string}`,
+    lmsrFactoryAddress: "0x1819a2aeEb96DA9BA1C5262A5c82B6F9c347f99c" as `0x${string}`,
     tokenAddress: "0x5b32c997211621d55a89Cc5abAF1cC21F3A6ddF5" as `0x${string}`,
     apiBaseUrl: "https://api.delphi.fyi/",
+    // Indexes the automated gateway only; LMSR markets are in lmsrSubgraphUrl.
     subgraphUrl:
       "https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-mainnet-autoset/1.0.0/gn",
+    lmsrSubgraphUrl:
+      "https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-mainnet-lmsr/1.0.0/gn",
     delphiAppUrl: "https://app.delphi.fyi"
   },
   // The first agent trading competition (ended) ran on the old Alchemy testnet
@@ -134,12 +144,14 @@ const NETWORK_DEFAULTS: Record<Network, Partial<DelphiClientConfig>> = {
 };
 
 /**
- * Whether each network's gateway emits the wide `GatewayMarketSettled` that carries
- * the market-creator economics (`marketCreatorReward`, `refund`,
- * `marketCreatorTradingFeesCut`). The LMSR gateways (the Conduit testnet's and the
- * competition's) emit the narrow `GatewayMarketSettled(address,uint256)`, checked
- * in the testnet gateway's bytecode on 2026-11-30, so their subgraphs have no such
- * fields and asking for them would fail the whole query.
+ * Whether each network's primary gateway emits the wide `GatewayMarketSettled` that
+ * carries the market-creator economics (`marketCreatorReward`, `refund`,
+ * `marketCreatorTradingFeesCut`). The LMSR gateways (the Conduit testnet's, the
+ * competition's and mainnet's LMSR deployment) emit the narrow
+ * `GatewayMarketSettled(address,uint256)`, checked in the testnet gateway's
+ * bytecode on 2026-11-30, so their subgraphs have no such fields and asking for
+ * them would fail the whole query. Mainnet mixes both kinds, so
+ * `getMarketSettlement()` turns this off for markets on the LMSR gateway.
  */
 const SETTLEMENT_ECONOMICS: Record<Network, boolean> = {
   testnet: false,
@@ -191,6 +203,8 @@ export class DelphiClient {
   private readonly legacyGatewayAddress?: `0x${string}`;
   private readonly factoryAddress?: `0x${string}`;
   private readonly legacyFactoryAddress?: `0x${string}`;
+  private readonly lmsrGatewayAddress?: `0x${string}`;
+  private readonly lmsrFactoryAddress?: `0x${string}`;
   private readonly tokenAddress?: `0x${string}`;
 
   /** Resolved gateway per market proxy (lowercased). A market never changes deployment. */
@@ -203,12 +217,17 @@ export class DelphiClient {
 
   // Subgraph config
   private readonly subgraphUrl?: string;
+  /** Subgraph indexing the LMSR gateway, where that is not `subgraphUrl` (mainnet). */
+  private readonly lmsrSubgraphUrl?: string;
 
   /** Competition networks differ from delphi in a few request/response details. */
   private readonly isCompetitionNetwork: boolean;
 
   /** Whether this network's settlement events carry market-creator economics. */
   private readonly settlementEconomics: boolean;
+
+  /** The network's default LMSR gateway, kept even when routing is pinned off. */
+  private readonly defaultLmsrGatewayAddress?: `0x${string}`;
 
   // Delphi app URL
   private readonly delphiAppUrl?: string;
@@ -217,6 +236,7 @@ export class DelphiClient {
   private tokenClient: TokenClient | null = null;
   private walletClient: WalletClient | null = null;
   private subgraphClient: SubgraphClient | null = null;
+  private lmsrSubgraphClient: SubgraphClient | null = null;
 
   constructor(config?: DelphiClientConfig & { extraHeaders?: Record<string, string> }) {
     // Determine network (default to testnet)
@@ -263,6 +283,12 @@ export class DelphiClient {
     this.legacyFactoryAddress = config?.legacyFactoryAddress
       ?? (process.env.DELPHI_LEGACY_FACTORY_CONTRACT as `0x${string}` | undefined)
       ?? (gatewayPinned ? undefined : networkDefaults.legacyFactoryAddress);
+    this.lmsrGatewayAddress = config?.lmsrGatewayAddress
+      ?? (process.env.DELPHI_LMSR_GATEWAY_CONTRACT as `0x${string}` | undefined)
+      ?? (gatewayPinned ? undefined : networkDefaults.lmsrGatewayAddress);
+    this.lmsrFactoryAddress = config?.lmsrFactoryAddress
+      ?? (process.env.DELPHI_LMSR_FACTORY_CONTRACT as `0x${string}` | undefined)
+      ?? (gatewayPinned ? undefined : networkDefaults.lmsrFactoryAddress);
     const envTokenAddress = process.env.DELPHI_TOKEN_ADDRESS;
     this.tokenAddress = config?.tokenAddress ?? (envTokenAddress ? (envTokenAddress as `0x${string}`) : undefined) ?? networkDefaults.tokenAddress;
 
@@ -273,13 +299,22 @@ export class DelphiClient {
     this.apiKey = config?.apiKey ?? process.env.DELPHI_API_ACCESS_KEY;
 
     // Subgraph URL (use network defaults, allow env/config override)
-    this.subgraphUrl = config?.subgraphUrl ?? process.env.DELPHI_SUBGRAPH_URL ?? networkDefaults.subgraphUrl;
+    const envSubgraphUrl = process.env.DELPHI_SUBGRAPH_URL;
+    this.subgraphUrl = config?.subgraphUrl ?? envSubgraphUrl ?? networkDefaults.subgraphUrl;
+    // An explicit subgraphUrl pins every subgraph query to that endpoint, as it
+    // always has: the network's LMSR subgraph is then used only if it is also
+    // set explicitly.
+    const subgraphPinned = Boolean(config?.subgraphUrl ?? envSubgraphUrl);
+    this.lmsrSubgraphUrl = config?.lmsrSubgraphUrl
+      ?? process.env.DELPHI_LMSR_SUBGRAPH_URL
+      ?? (subgraphPinned ? undefined : networkDefaults.lmsrSubgraphUrl);
 
     // Delphi app URL (use network defaults, allow env/config override)
     this.delphiAppUrl = config?.delphiAppUrl ?? process.env.DELPHI_APP_URL ?? networkDefaults.delphiAppUrl;
 
     this.isCompetitionNetwork = network.startsWith("competition");
     this.settlementEconomics = SETTLEMENT_ECONOMICS[network as Network] ?? true;
+    this.defaultLmsrGatewayAddress = networkDefaults.lmsrGatewayAddress;
 
     // Extra headers (e.g. Cloudflare Access). Competition networks share the
     // delphi REST API deployment and select competition data per request via
@@ -353,11 +388,11 @@ export class DelphiClient {
   /**
    * Resolves which gateway serves `marketAddress`.
    *
-   * Delphi runs a legacy (creator-settled) and an automated-settlement deployment
-   * side by side. Each gateway rejects the other's markets with
+   * Delphi runs automated-settlement, legacy (creator-settled) and LMSR deployments
+   * side by side on mainnet. Each gateway rejects the other's markets with
    * `MarketProxyNotDeployedByFactory`, so every market-scoped call has to be routed.
    *
-   * Resolution asks both factories whether they deployed the proxy and is cached for
+   * Resolution asks every factory whether they deployed the proxy and is cached for
    * the lifetime of the client — a market never moves between deployments. When
    * routing is not configured (e.g. `gatewayAddress` was pinned explicitly) or
    * neither factory claims the market, the configured `gatewayAddress` is used.
@@ -369,16 +404,24 @@ export class DelphiClient {
 
   /**
    * Batch form of {@link resolveGateway} — resolves many markets in a single
-   * multicall (two calls: one per factory) instead of one round trip per market.
+   * multicall (one call per factory) instead of one round trip per market.
    */
   private async resolveGateways(
     marketAddresses: `0x${string}`[],
   ): Promise<`0x${string}`[]> {
     const defaultGateway = this.getGatewayAddress();
 
-    // Routing needs both deployments' factories; without them everything goes to
-    // the configured gateway (which is also the explicit-override path).
-    if (!this.legacyGatewayAddress || !this.factoryAddress || !this.legacyFactoryAddress) {
+    // Routing needs the primary factory plus at least one more (factory, gateway)
+    // deployment; otherwise everything goes to the configured gateway (which is
+    // also the explicit-override path). Order matters: the first claiming factory wins.
+    const deployments = [
+      { factory: this.factoryAddress, gateway: defaultGateway },
+      { factory: this.legacyFactoryAddress, gateway: this.legacyGatewayAddress },
+      { factory: this.lmsrFactoryAddress, gateway: this.lmsrGatewayAddress },
+    ].filter((d): d is { factory: `0x${string}`; gateway: `0x${string}` } =>
+      Boolean(d.factory && d.gateway),
+    );
+    if (!this.factoryAddress || deployments.length < 2) {
       return marketAddresses.map(() => defaultGateway);
     }
 
@@ -394,37 +437,23 @@ export class DelphiClient {
       const { publicClient } = await this.getSigner();
       const factoryAbi = DELPHI_FACTORY_ABI as Abi;
 
-      const [automatedResult, legacyResult] = await publicClient.multicall({
-        contracts: [
-          {
-            address: this.factoryAddress,
-            abi: factoryAbi,
-            functionName: "marketProxiesExist",
-            args: [unresolved],
-          },
-          {
-            address: this.legacyFactoryAddress,
-            abi: factoryAbi,
-            functionName: "marketProxiesExist",
-            args: [unresolved],
-          },
-        ],
+      const results = await publicClient.multicall({
+        contracts: deployments.map((d) => ({
+          address: d.factory,
+          abi: factoryAbi,
+          functionName: "marketProxiesExist",
+          args: [unresolved],
+        })),
         allowFailure: true,
       });
-
-      const inAutomated =
-        automatedResult.status === "success" ? (automatedResult.result as boolean[]) : [];
-      const inLegacy =
-        legacyResult.status === "success" ? (legacyResult.result as boolean[]) : [];
 
       unresolved.forEach((market, i) => {
         // Deliberately leave unclaimed markets out of the cache so a later call
         // can retry — a failed multicall must not pin a market to the wrong gateway.
-        if (inAutomated[i]) {
-          this.gatewayByMarket.set(market, defaultGateway);
-        } else if (inLegacy[i]) {
-          this.gatewayByMarket.set(market, this.legacyGatewayAddress!);
-        }
+        const owner = results.findIndex(
+          (r) => r.status === "success" && (r.result as boolean[])[i],
+        );
+        if (owner >= 0) this.gatewayByMarket.set(market, deployments[owner].gateway);
       });
     }
 
@@ -791,7 +820,13 @@ export class DelphiClient {
   }
 
   /**
-   * Returns the SubgraphClient for direct GraphQL access.
+   * Returns the SubgraphClient for direct GraphQL access, on the network's
+   * default endpoint (`subgraphUrl`).
+   *
+   * On mainnet that endpoint indexes only the automated-settlement gateway. For
+   * one market's history, prefer {@link getMarketTrades} and
+   * {@link getMarketSettlement}, or {@link getSubgraphForMarket} for custom
+   * queries: they use the subgraph that indexes the market's own gateway.
    *
    * Use this for custom queries:
    * ```ts
@@ -812,6 +847,82 @@ export class DelphiClient {
       });
     }
     return this.subgraphClient;
+  }
+
+  private isLmsrGateway(gateway: string): boolean {
+    return [this.lmsrGatewayAddress, this.defaultLmsrGatewayAddress].some(
+      (g) => g?.toLowerCase() === gateway.toLowerCase(),
+    );
+  }
+
+  /** The subgraph that indexes `gateway`: the LMSR one where configured, else the default. */
+  private subgraphForGateway(gateway: string): SubgraphClient {
+    if (this.lmsrSubgraphUrl && this.isLmsrGateway(gateway)) {
+      this.lmsrSubgraphClient ??= new SubgraphClient(this.lmsrSubgraphUrl, {
+        settlementEconomics: false,
+      });
+      return this.lmsrSubgraphClient;
+    }
+    return this.getSubgraph();
+  }
+
+  /**
+   * Returns the SubgraphClient that indexes the gateway owning `marketAddress`.
+   *
+   * On mainnet, a market on the LMSR gateway gets the LMSR subgraph
+   * (`lmsrSubgraphUrl`) and every other market gets the default one
+   * (`subgraphUrl`, which indexes the automated gateway; legacy markets are in
+   * neither). On networks with a single subgraph this is the same client as
+   * {@link getSubgraph}. Setting `subgraphUrl` explicitly pins all markets to
+   * that endpoint unless `lmsrSubgraphUrl` is set explicitly too.
+   *
+   * Finding the gateway reads the factories on-chain through {@link getSigner}, so on
+   * mainnet this needs a configured signer (`privateKey` or the CDP settings) unless
+   * `gatewayAddress` is pinned.
+   */
+  async getSubgraphForMarket(marketAddress: `0x${string}`): Promise<SubgraphClient> {
+    return this.subgraphForGateway(await this.resolveGateway(marketAddress));
+  }
+
+  /**
+   * Buy and sell history for one market, most recent first, from the subgraph
+   * that indexes the market's gateway (see {@link getSubgraphForMarket}). The
+   * address may be in any case.
+   */
+  async getMarketTrades(
+    marketAddress: `0x${string}`,
+    params: { first?: number; skip?: number } = {},
+  ): ReturnType<SubgraphClient["getMarketTrades"]> {
+    const subgraph = await this.getSubgraphForMarket(marketAddress);
+    // The subgraphs store addresses in lower case and match them exactly, so a
+    // checksummed address would return nothing.
+    return subgraph.getMarketTrades(marketAddress.toLowerCase(), params);
+  }
+
+  /**
+   * Settlement history for one market, from the subgraph that indexes the market's
+   * gateway (see {@link getSubgraphForMarket}) and with the settlement fields chosen
+   * for that gateway. Markets on an LMSR gateway get `marketCreatorReward`, `refund`
+   * and `marketCreatorTradingFeesCut` as `null`, because that gateway's settlement
+   * event does not carry them.
+   *
+   * Legacy mainnet markets return empty lists unless `subgraphUrl` points at the
+   * legacy subgraph, which records settlement differently.
+   *
+   * Finding the gateway reads the factories on-chain through {@link getSigner}, so on
+   * mainnet this needs a configured signer (`privateKey` or the CDP settings) unless
+   * `gatewayAddress` is pinned. Without one, use `getSubgraph().getMarketSettlement()`.
+   */
+  async getMarketSettlement(
+    marketAddress: `0x${string}`,
+    params: { first?: number } = {},
+  ): ReturnType<SubgraphClient["getMarketSettlement"]> {
+    const gateway = await this.resolveGateway(marketAddress);
+    // Lower-cased for the same reason as in getMarketTrades.
+    return this.subgraphForGateway(gateway).getMarketSettlement(marketAddress.toLowerCase(), {
+      ...params,
+      settlementEconomics: this.settlementEconomics && !this.isLmsrGateway(gateway),
+    });
   }
 
   // ─── REST API Helpers ───────────────────────────────────────────────────────
@@ -903,12 +1014,15 @@ export class DelphiClient {
    * implied probabilities as values between 0 and 1.
    *
    * Markets are addressed through their own deployment's gateway, so a batch may
-   * legitimately span both the legacy and automated gateways.
+   * legitimately span the legacy, automated and LMSR gateways.
+   *
+   * The batch is non-fatal: a market whose read fails gets empty arrays plus a
+   * priceError saying why, so callers can tell a failed read from a market with no prices.
    */
   private async fetchPricesForMarkets(
     markets: Market[],
-  ): Promise<Map<string, { spotPrices: number[]; spotImpliedProbabilities: number[] }>> {
-    const result = new Map<string, { spotPrices: number[]; spotImpliedProbabilities: number[] }>();
+  ): Promise<Map<string, { spotPrices: number[]; spotImpliedProbabilities: number[]; priceError?: string }>> {
+    const result = new Map<string, { spotPrices: number[]; spotImpliedProbabilities: number[]; priceError?: string }>();
     if (markets.length === 0) return result;
 
     const tokenAddress = this.getTokenAddress();
@@ -917,7 +1031,9 @@ export class DelphiClient {
     const erc20Abi = ERC20_ABI as Abi;
 
     // Resolve every market's gateway up front (one batched multicall) so the price
-    // calls below can be mixed across deployments in a single round trip.
+    // calls below can be mixed across deployments in a single round trip. A market
+    // no factory claims is read through the default gateway, as before; that read
+    // fails and the market gets a priceError.
     const gateways = await this.resolveGateways(markets.map((m) => m.id as `0x${string}`));
 
     // Accumulate spotPrices + spotImpliedProbabilities contracts per market.
@@ -927,11 +1043,11 @@ export class DelphiClient {
 
     markets.forEach((m, marketIdx) => {
       const n = m.metadata?.outcomes?.length ?? 0;
+      const gatewayAddress = gateways[marketIdx];
       if (n === 0) {
         result.set(m.id, { spotPrices: [], spotImpliedProbabilities: [] });
         return;
       }
-      const gatewayAddress = gateways[marketIdx];
       const indices = Array.from({ length: n }, (_, j) => BigInt(j));
       marketPriceSlots.push({
         marketId: m.id,
@@ -960,6 +1076,8 @@ export class DelphiClient {
       const pr = priceResults[slotPrices];
       const probr = priceResults[slotProbs];
       const divisorPrice = 10 ** tokenDecimals;
+      const failed = [pr, probr].find((r) => r?.status !== "success");
+      const error = failed?.status === "failure" ? failed.error : undefined;
       result.set(marketId, {
         spotPrices: pr?.status === "success"
           ? (pr.result as bigint[]).map((v) => Number(v) / divisorPrice)
@@ -967,6 +1085,9 @@ export class DelphiClient {
         spotImpliedProbabilities: probr?.status === "success"
           ? (probr.result as bigint[]).map((v) => Number(v) / 1e18)
           : [],
+        ...(failed && {
+          priceError: (error as { shortMessage?: string } | undefined)?.shortMessage ?? error?.message ?? "price read failed",
+        }),
       });
     }
 

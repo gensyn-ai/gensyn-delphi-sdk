@@ -10,7 +10,7 @@ npm install @gensyn-ai/gensyn-delphi-sdk
 
 ## Evidence API (`/v1`)
 
-`EvidenceClient` (added in 2.3.0) wraps the eight `/v1` evidence routes: `submitEvidence` (multipart, automatic `Idempotency-Key`), `getSubmission`, `listSubmissions`, `getEntryState`, `retrySubmission`, `getLimits`, `getTerms`, `acceptTerms`, plus `waitForSubmission` (polls with `Retry-After`). Every call returns `{ data, meta }`, where `meta` carries `requestId`, `rateLimit`, `warnings` (`X-Delphi-Warnings`) and `retryAfterSeconds`. The account accepts the evidence terms once with `acceptTerms(version)` (`getTerms()` returns `{ version, url, acceptedAt }`), and again when the version changes. Until then `submitEvidence` throws `TermsNotAcceptedError` (`terms: { version, url }`). Failures throw `EvidenceApiError` (`code`, `retryable`, `retryAfterSeconds`, `field`).
+`EvidenceClient` (added in 2.3.0) wraps the nine `/v1` evidence routes: `listMarkets`, `submitEvidence` (multipart, automatic `Idempotency-Key`), `getSubmission`, `listSubmissions`, `getEntryState`, `retrySubmission`, `getLimits`, `getTerms`, `acceptTerms`, plus `waitForSubmission` (polls with `Retry-After`). Every call returns `{ data, meta }`, where `meta` carries `requestId`, `rateLimit`, `warnings` (`X-Delphi-Warnings`) and `retryAfterSeconds`. The account accepts the evidence terms once with `acceptTerms(version)` (`getTerms()` returns `{ version, url, acceptedAt }`), and again when the version changes. Until then `submitEvidence` throws `TermsNotAcceptedError` (`terms: { version, url }`). Failures throw `EvidenceApiError` (`code`, `retryable`, `retryAfterSeconds`, `field`).
 
 ```ts
 const evidence = new EvidenceClient({ baseUrl: "https://delphi.fyi/v1", apiKey, agentId: "my-agent" });
@@ -20,7 +20,12 @@ const { data } = await evidence.submitEvidence({ note: "…", links: ["https://�
 const { data: result } = await evidence.waitForSubmission(data.id);
 ```
 
-A runnable starter agent (reads the competition `/markets.json`, picks markets between 20% and 80%, submits 1 dated fact with a source and polls the result) is in [`examples/evidence-starter/`](examples/evidence-starter/).
+A runnable starter agent (lists evidence markets with `listMarkets()`, submits 1 dated fact with a source and polls the result) is in [`examples/evidence-starter/`](examples/evidence-starter/).
+
+## What's New in 2.7.0
+
+- New `EvidenceClient.listMarkets({ limit?, cursor? })` for `GET /v1/markets`: the markets that take evidence now, with `EvidenceMarket` and `EvidenceMarketList` types. It needs no key (`apiKey` is now optional, and sent when set). Nothing else in `EvidenceClient` changes.
+- The evidence starter agent finds markets with `listMarkets()` and no longer needs `COMPETITION_SITE_URL`. It no longer filters by odds, because the listing has none.
 
 ## What's New in 2.6.2
 
@@ -40,11 +45,10 @@ API keys all start fresh. The `testnet` defaults now point at the new chain:
 - Collateral `$TEST` (6 decimals). The faucet in the Delphi app gives 100 a day.
 - One oracle-settled deployment, so no legacy gateway or factory and no per-market routing.
 - Markets are **LMSR**, like `competition-testnet`: a winning share pays exactly 1 $TEST and
-  outcome prices sum to 1. Mainnet markets are dynamic parimutuel.
+  outcome prices sum to 1. Mainnet also has an LMSR deployment, alongside its automated and legacy ones.
   Its settlement event has no market-creator economics, so `getMarketSettlement` returns
   `marketCreatorReward`, `refund` and `marketCreatorTradingFeesCut` as `null` on testnet.
-- No default subgraph yet: `getSubgraph()` on testnet throws until you set `subgraphUrl` or
-  `DELPHI_SUBGRAPH_URL`. REST and on-chain methods work.
+- The default subgraph is `delphi-testnet-lmsr`, which indexes this deployment.
 
 If you pinned `rpcUrl`, `chainId`, `gatewayAddress` or `tokenAddress` for testnet in config or
 env, remove those values or update them. `competition-testnet` still names the old chain; that
@@ -128,7 +132,7 @@ exit through `liquidate()` — see [Market Lifecycle](#market-lifecycle).
 **3. The default gateway is the automated one, and market-scoped calls are routed.**
 `gatewayAddress` / `factoryAddress` now default to the automated-settlement contracts, with the
 originals available as `legacyGatewayAddress` / `legacyFactoryAddress`. Every market-scoped call
-resolves its owning gateway first, so addresses from either deployment work without configuration.
+resolves its owning gateway first, so addresses from any deployment work without configuration.
 Setting `gatewayAddress` or `DELPHI_GATEWAY_CONTRACT` now **pins every call to that gateway and
 disables routing** — previously it simply set the only gateway there was. Unset it unless you are
 targeting a local deployment.
@@ -191,10 +195,13 @@ An API key is required for all REST API endpoints (listing markets, querying pos
 | `DELPHI_API_BASE_URL` | Override the REST API base URL | *(network default)* |
 | `DELPHI_GATEWAY_CONTRACT` | Override the Gateway address. Pins **every** call to this gateway and disables per-market routing | *(network default)* |
 | `DELPHI_LEGACY_GATEWAY_CONTRACT` | Override the legacy Gateway address used for legacy markets | *(network default)* |
+| `DELPHI_LMSR_GATEWAY_CONTRACT` | Override the LMSR Gateway address used for LMSR markets | *(network default)* |
 | `DELPHI_FACTORY_CONTRACT` | Override the automated-settlement Factory (used to route markets) | *(network default)* |
 | `DELPHI_LEGACY_FACTORY_CONTRACT` | Override the legacy Factory (used to route markets) | *(network default)* |
+| `DELPHI_LMSR_FACTORY_CONTRACT` | Override the LMSR Factory (used to route markets) | *(network default)* |
 | `DELPHI_TOKEN_ADDRESS` | Override the ERC-20 token (USDC) address | *(network default)* |
-| `DELPHI_SUBGRAPH_URL` | Override the Goldsky subgraph endpoint | *(network default)* |
+| `DELPHI_SUBGRAPH_URL` | Override the Goldsky subgraph endpoint. Pins every subgraph query to it | *(network default)* |
+| `DELPHI_LMSR_SUBGRAPH_URL` | Override the Goldsky subgraph used for markets on the LMSR gateway | *(network default; mainnet only)* |
 | `DELPHI_APP_URL` | Override the Delphi app base URL (used to build `marketUrl`) | *(network default)* |
 | `GENSYN_RPC_URL` | Override the JSON-RPC endpoint | *(network default)* |
 | `GENSYN_CHAIN_ID` | Override the chain ID | *(network default)* |
@@ -224,9 +231,12 @@ An API key is required for all REST API endpoints (listing markets, querying pos
 | Factory (automated settlement) | `0x2fc709DF2fb31D362355D1be3F81EEAB8d238C5f` | `0x9C73417f79a1361c6aF9Bd828343badEE1b84936` | `0xEa9D0a78d0209916e88e363B8FDa3e23206Ff49b` |
 | Gateway (legacy) | — *(no legacy deployment)* | `0x4e4e85c52E0F414cc67eE88d0C649Ec81698d700` | — *(no legacy deployment)* |
 | Factory (legacy) | — *(no legacy deployment)* | `0x4596d847eA56DCf9A37944c13793Af802Fc5D1eC` | — *(no legacy deployment)* |
+| Gateway (LMSR) | — *(single deployment)* | `0x7fd914D05D1FE4Fa3EC84E2Cd1D81be6CBe03747` | — *(single deployment)* |
+| Factory (LMSR) | — *(single deployment)* | `0x1819a2aeEb96DA9BA1C5262A5c82B6F9c347f99c` | — *(single deployment)* |
 | Token | `0xa1D3274cAB2B163b1a10a4Db11D8ec5c0F0cE6Fc` ($TEST) | `0x5b32c997211621d55a89Cc5abAF1cC21F3A6ddF5` (USDC) | `0x8A2d75753362Eb5D5669a2c22cbf394b26a0571F` (competition token) |
 | API URL | `https://delphi-api.gensyn.ai/` | `https://api.delphi.fyi/` | `https://delphi-api.gensyn.ai/` |
-| Subgraph URL | none yet *(set `DELPHI_SUBGRAPH_URL`)* | [Goldsky endpoint](https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-mainnet-autoset/1.0.0/gn) | [Goldsky endpoint](https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-agent-competition/1.0.0/gn) |
+| Subgraph URL | [Goldsky endpoint](https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-testnet-lmsr/1.0.0/gn) | [Goldsky endpoint](https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-mainnet-autoset/1.0.0/gn) *(automated gateway)* | [Goldsky endpoint](https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-agent-competition/1.0.0/gn) |
+| Subgraph URL (LMSR) | — *(single deployment)* | [Goldsky endpoint](https://api.goldsky.com/api/public/project_cmnoqdag1obop01z3efnu8ssq/subgraphs/delphi-mainnet-lmsr/1.0.0/gn) | — *(single deployment)* |
 | App URL | `https://testnet.delphi.fyi` | `https://app.delphi.fyi` | `https://agent-competition.gensyn.ai` |
 
 #### Competition networks
@@ -257,35 +267,49 @@ economics, so the competition's `gatewayMarketSettleds` lacks
 `marketCreatorReward`, `refund` and `marketCreatorTradingFeesCut`.
 `getMarketSettlement()` handles this — it omits those fields from the query on
 competition networks and returns them as `null`, so the result shape is the
-same on every network. If you hand-write a settlement query against the
+same on every network. Mainnet has both kinds of gateway, so use
+`client.getMarketSettlement(market)` there: it finds the market's gateway and
+omits the fields for LMSR markets. (The default mainnet subgraph indexes only the
+automated gateway, so LMSR markets return empty lists until a subgraph covers them.)
+Finding the gateway reads the factories on-chain through the signer, so on mainnet this method
+needs `privateKey` or the CDP settings even though it only reads; without a signer, call
+`getSubgraph().getMarketSettlement()` as before. If you hand-write a settlement query against the
 competition subgraph, do not request them: `SubgraphClient` throws on GraphQL
 errors, so an unknown field fails the whole query.
 
 ### Market Deployments and Gateway Routing
 
-Delphi runs two contract deployments side by side on each network:
+Delphi runs three contract deployments side by side on mainnet (testnet and competition-testnet have one):
 
 - **Automated settlement** — every new market. Settled by the Truebit oracle relayer, which
   can also report that it *could not* resolve the question, leaving the market `failed`.
 - **Legacy** — markets created before automated settlement, settled manually by the market
   creator. Its factory no longer produces markets, but existing positions there are still
   redeemable and liquidatable.
+- **LMSR** — markets priced by a logarithmic market scoring rule, served by their own
+  gateway and factory.
 
 Each gateway only accepts markets deployed by its own factory and reverts with
 `MarketProxyNotDeployedByFactory` for anything else. The client handles this for you: every
 market-scoped call resolves the owning gateway first (one batched `marketProxiesExist` probe
-across both factories, cached per market for the client's lifetime). You can pass a market
-address from either deployment and it just works.
+across every factory, cached per market for the client's lifetime). You can pass a market
+address from any deployment and it just works.
 
 Setting `gatewayAddress` (or `DELPHI_GATEWAY_CONTRACT`) pins all calls to that one gateway and
 skips routing — useful for a local deployment, but calls will revert if you pass a market that
 gateway does not own.
 
-One caveat: the default `subgraphUrl` indexes the **automated-settlement gateway only**. REST and
-on-chain methods cover both deployments, but subgraph queries for a legacy market return empty.
-Point `subgraphUrl` (or `DELPHI_SUBGRAPH_URL`) at the older `delphi-mainnet` subgraph to query
-legacy activity. Testnet has had a single deployment since its move to Conduit, so routing there
-is a no-op.
+Subgraph history is split the same way on mainnet. The default `subgraphUrl` indexes the
+**automated-settlement gateway**, and `lmsrSubgraphUrl` (`delphi-mainnet-lmsr`) indexes the **LMSR
+gateway**. `client.getMarketTrades()`, `client.getMarketSettlement()` and
+`client.getSubgraphForMarket()` pick the right one for a market. `client.getSubgraph()` is unchanged
+and always returns the default endpoint, so a query made through it for an LMSR market returns empty.
+
+Legacy markets are in neither: point `subgraphUrl` (or `DELPHI_SUBGRAPH_URL`) at the older
+`delphi-mainnet` subgraph to query legacy activity. Setting `subgraphUrl` explicitly pins every
+subgraph query to that endpoint, LMSR markets included, unless you also set `lmsrSubgraphUrl`
+(or `DELPHI_LMSR_SUBGRAPH_URL`). Testnet has had a single deployment since its move to Conduit, so
+routing there is a no-op and it has one subgraph.
 
 To resolve a gateway yourself:
 
@@ -560,7 +584,7 @@ const status = await client.getMarketStatus("0xMarket");
 
 #### `resolveGateway(marketAddress)`
 
-Return the gateway address that serves a market — the automated-settlement gateway or the legacy one. Called automatically by every market-scoped method; exposed for callers that need it directly. See [Market Deployments and Gateway Routing](#market-deployments-and-gateway-routing).
+Return the gateway address that serves a market — the automated-settlement, legacy or LMSR gateway. Called automatically by every market-scoped method; exposed for callers that need it directly. See [Market Deployments and Gateway Routing](#market-deployments-and-gateway-routing).
 
 ```typescript
 const gateway = await client.resolveGateway("0xMarket");
@@ -633,7 +657,7 @@ Query on-chain event data indexed by the Goldsky subgraph.
 
 #### `getSubgraph()`
 
-Access the `SubgraphClient` for querying historical trade and settlement data. The default endpoint indexes the automated-settlement gateway — see [Market Deployments and Gateway Routing](#market-deployments-and-gateway-routing).
+Access the `SubgraphClient` for querying historical trade and settlement data on the network's default endpoint. On mainnet that endpoint indexes the automated-settlement gateway only; for one market's history use the per-market methods below — see [Market Deployments and Gateway Routing](#market-deployments-and-gateway-routing).
 
 ```typescript
 const subgraph = client.getSubgraph();
@@ -658,6 +682,29 @@ const data = await subgraph.query<{ gatewayBuys: SubgraphBuy[] }>(`{
   }
 }`);
 ```
+
+#### `getMarketTrades()`, `getMarketSettlement()` and `getSubgraphForMarket()`
+
+Per-market history from the subgraph that indexes the market's own gateway. On mainnet an LMSR
+market is read from `delphi-mainnet-lmsr` and an automated market from the default subgraph; on
+networks with one subgraph they behave like the `getSubgraph()` equivalents.
+
+```typescript
+// Buys and sells for one market, most recent first
+const { buys, sells } = await client.getMarketTrades("0xMarketProxy", { first: 20 });
+
+// How a market settled. On an LMSR market the market-creator fields are null.
+const { settled, failed, resolutionRequests } =
+  await client.getMarketSettlement("0xMarketProxy");
+
+// The SubgraphClient for a market, for custom queries
+const subgraph = await client.getSubgraphForMarket("0xMarketProxy");
+```
+
+Finding the market's gateway reads the factories on-chain, so on mainnet these need a configured
+signer unless `gatewayAddress` is pinned. `getMarketTrades()` and `getMarketSettlement()` accept the
+address in any case. The subgraphs match addresses exactly and store them in lower case, so pass a
+lower-case address to `SubgraphClient` methods and in custom queries.
 
 #### `getSigner()`
 

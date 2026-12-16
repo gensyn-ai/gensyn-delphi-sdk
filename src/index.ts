@@ -73,6 +73,8 @@ export type {
 export { EvidenceClient, EvidenceApiError, TermsNotAcceptedError } from "./client/evidence.js";
 export type {
   EvidenceClientConfig,
+  EvidenceMarket,
+  EvidenceMarketList,
   EvidenceErrorCode,
   EvidenceLimits,
   EvidenceMeta,

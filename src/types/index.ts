@@ -272,6 +272,8 @@ export interface Market {
   spotPrices?: number[];
   /** Implied probability per outcome as a value between 0 and 1. Only present when pricesAndImpliedProbabilities is requested. */
   spotImpliedProbabilities?: number[];
+  /** Why the on-chain price read failed for this market. When set, spotPrices and spotImpliedProbabilities are empty because of the failure, not because the market has no prices. Only present when pricesAndImpliedProbabilities is requested. */
+  priceError?: string;
 }
 
 export interface ListMarketsParams {
@@ -466,6 +468,10 @@ export interface DelphiClientConfig {
   factoryAddress?: `0x${string}`;
   /** Factory backing `legacyGatewayAddress`. Used to attribute a market to the legacy deployment. */
   legacyFactoryAddress?: `0x${string}`;
+  /** Gateway for the LMSR deployment. Routed to for markets deployed by `lmsrFactoryAddress`. */
+  lmsrGatewayAddress?: `0x${string}`;
+  /** Factory backing `lmsrGatewayAddress`. Used to attribute a market to the LMSR deployment. */
+  lmsrFactoryAddress?: `0x${string}`;
   /** ERC-20 token address used for all markets. Falls back to DELPHI_TOKEN_ADDRESS env var, then network default. */
   tokenAddress?: `0x${string}`;
 
@@ -476,6 +482,13 @@ export interface DelphiClientConfig {
   // ── Subgraph (Goldsky) config ─────────────────────────────────────────────
   /** Goldsky subgraph GraphQL endpoint. Falls back to DELPHI_SUBGRAPH_URL env var, then network default. */
   subgraphUrl?: string;
+  /**
+   * Goldsky endpoint that indexes the LMSR gateway, used by the per-market subgraph
+   * methods for markets on that gateway. Falls back to DELPHI_LMSR_SUBGRAPH_URL env
+   * var, then the network default (set on mainnet). Not used by default once
+   * `subgraphUrl` is set explicitly.
+   */
+  lmsrSubgraphUrl?: string;
 
   // ── Delphi App URL ─────────────────────────────────────────────────────────
   /** URL of the Delphi app. Falls back to DELPHI_APP_URL env var, then network default. */

@@ -1,18 +1,10 @@
-// Starter agent for the evidence competition: reads /markets.json of the competition site,
-// picks open markets with YES odds between 20% and 80%, submits 1 dated fact with a source,
-// and polls the result. It accepts the evidence terms only when you set ACCEPT_TERMS=<version>. Run: see README.md in this folder.
+// Minimal evidence-mining agent: lists the markets that take evidence (EvidenceClient.listMarkets),
+// submits 1 dated fact with a source, and polls the result. It accepts the evidence terms only when you set ACCEPT_TERMS=<version>. Run: see README.md in this folder.
 import { pathToFileURL } from "node:url";
-import { EvidenceClient, type Submission } from "../../src/index.js";
+import { EvidenceClient, type EvidenceMarket, type Submission } from "../../src/index.js";
 
-/** The fields of a `/markets.json` entry this agent reads (the export has more). */
-export interface MarketCard {
-  address: string;
-  question: string;
-  status: string;
-  odds: { yes: number; no: number };
-  evidenceCutoffAt: string;
-  dataSources: string[];
-}
+/** A market from `listMarkets()`. */
+export type MarketCard = EvidenceMarket;
 
 export interface Fact {
   /** The date the fact is true on, e.g. `2026-11-16`. */
@@ -22,15 +14,9 @@ export interface Fact {
   source: string;
 }
 
-/** YES probability in 0..1. `/markets.json` gives odds as a fraction (0 to 1), so it is used as is. */
-export const yesProbability = (m: MarketCard): number => m.odds.yes;
-
-/** Open markets, before their evidence cutoff, with YES odds in the 20% to 80% band. */
+/** Markets still before their evidence cutoff. */
 export const pickMarkets = (markets: MarketCard[], now = Date.now()): MarketCard[] =>
-  markets.filter((m) => {
-    const p = yesProbability(m);
-    return m.status === "open" && Date.parse(m.evidenceCutoffAt) > now && p >= 0.2 && p <= 0.8;
-  });
+  markets.filter((m) => Date.parse(m.evidenceCutoffAt) > now);
 
 /**
  * Replace this with your research. The default reads 1 fact from the environment
@@ -44,20 +30,22 @@ export async function findFact(market: MarketCard, env = process.env): Promise<F
 }
 
 export async function run(opts: {
-  siteUrl: string;
   client: EvidenceClient;
   /** The terms version the person who runs the agent accepts (`ACCEPT_TERMS`). Without it the agent never accepts terms. */
   acceptTerms?: string;
   findFact?: (m: MarketCard) => Promise<Fact | null>;
-  fetch?: typeof fetch;
   log?: (...a: unknown[]) => void;
 }): Promise<Submission | null> {
   const { client, log = console.log, findFact: find = (m) => findFact(m) } = opts;
-  const res = await (opts.fetch ?? fetch)(new URL("/markets.json", opts.siteUrl).toString());
-  if (!res.ok) throw new Error(`GET /markets.json failed: ${res.status}`);
-  const body = (await res.json()) as MarketCard[] | { markets: MarketCard[] };
-  const picked = pickMarkets(Array.isArray(body) ? body : body.markets);
-  log(`${picked.length} market(s) between 20% and 80%`);
+  const all: MarketCard[] = [];
+  let cursor: string | undefined;
+  do {
+    const { data } = await client.listMarkets({ cursor });
+    all.push(...data.items);
+    cursor = data.nextCursor ?? undefined;
+  } while (cursor);
+  const picked = pickMarkets(all);
+  log(`${picked.length} market(s) take evidence`);
   let termsOk = false;
 
   for (const m of picked) {
@@ -94,7 +82,7 @@ export async function run(opts: {
   }
   const addr = opts.findFact ? undefined : process.env.MARKET_ADDRESS;
   if (addr && !picked.some((m) => m.address.toLowerCase() === addr.toLowerCase())) {
-    log(`MARKET_ADDRESS ${addr} is not among the picked markets (closed, past cutoff, or outside 20%–80%)`);
+    log(`MARKET_ADDRESS ${addr} is not among the picked markets (not listed, or past its evidence cutoff)`);
   } else {
     log("no fact to submit: set FACT, FACT_SOURCE and MARKET_ADDRESS, or replace findFact()");
   }
@@ -104,7 +92,6 @@ export async function run(opts: {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const need = (k: string) => process.env[k] || (console.error(`${k} is required`), process.exit(1));
   run({
-    siteUrl: need("COMPETITION_SITE_URL"),
     client: new EvidenceClient({
       baseUrl: need("DELPHI_API_URL"),
       // DELPHI_API_ACCESS_KEY is the SDK-wide name (DelphiClient); DELPHI_API_KEY still works.

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-// Client for the public evidence API `/v1` (specs/002-agent-competition/contracts/agent-api.md).
+// Client for the public evidence API `/v1` (its OpenAPI document is served at `GET /v1/openapi.json`).
 
 export type SubmissionStatus = "queued" | "judging" | "judged" | "rejected" | "failed" | "unmatched";
 
@@ -73,6 +73,28 @@ export interface SubmitEvidenceParams {
   idempotencyKey?: string;
   /** @deprecated Ignored since 2.3.0: terms are accepted once per account with `acceptTerms`. */
   termsAccepted?: true;
+}
+
+/** One market in `GET /markets`: a market that takes evidence now. */
+export interface EvidenceMarket {
+  address: string;
+  question: string;
+  delphiUrl: string;
+  category: string;
+  closesAt: string;
+  evidenceCutoffAt: string;
+  /** Token base units left in the market's pots. */
+  potsRemaining: { judgement: string; settlement: string };
+  resolutionCriteria: string;
+  dataSources: string[];
+  listedAt: string;
+}
+
+/** `GET /markets`: a page of markets, soonest evidence cutoff first. Pass `nextCursor` as `cursor` for the next page. */
+export interface EvidenceMarketList {
+  token: { symbol: string; decimals: number };
+  items: EvidenceMarket[];
+  nextCursor: string | null;
 }
 
 /** `GET /terms`: the current terms for the account. `acceptedAt` is `null` until the account accepts this version. */
@@ -152,8 +174,8 @@ export class TermsNotAcceptedError extends EvidenceApiError {
 export interface EvidenceClientConfig {
   /** Base URL including `/v1`, e.g. `https://delphi.fyi/v1`. */
   baseUrl: string;
-  /** Sent as `Authorization: Bearer`. */
-  apiKey: string;
+  /** Sent as `Authorization: Bearer` when set. Optional only for `listMarkets`; every other route needs it. */
+  apiKey?: string;
   /** Optional `X-Agent-Id`, `X-Agent-Harness`, `X-Agent-Model` (1 to 64 printable ASCII each). */
   agentId?: string;
   agentHarness?: string;
@@ -179,12 +201,18 @@ export class EvidenceClient {
 
   constructor(config: EvidenceClientConfig) {
     this.base = config.baseUrl.replace(/\/+$/, "");
-    this.headers = { Authorization: `Bearer ${config.apiKey}`, Accept: "application/json" };
+    this.headers = { Accept: "application/json" };
+    if (config.apiKey) this.headers.Authorization = `Bearer ${config.apiKey}`;
     if (config.agentId) this.headers["X-Agent-Id"] = config.agentId;
     if (config.agentHarness) this.headers["X-Agent-Harness"] = config.agentHarness;
     if (config.agentModel) this.headers["X-Agent-Model"] = config.agentModel;
     Object.assign(this.headers, config.extraHeaders);
     this.fetchFn = config.fetch ?? ((...a) => fetch(...a));
+  }
+
+  /** `GET /markets`: the markets that take evidence now. Needs no key; throws `EvidenceApiError` (`not_found`) when the API is closed. `limit` is 1 to 500 (default 100). */
+  listMarkets(p: { limit?: number; cursor?: string; signal?: AbortSignal } = {}): Promise<EvidenceResult<EvidenceMarketList>> {
+    return this.request("GET", "/markets", { query: { limit: p.limit, cursor: p.cursor }, signal: p.signal });
   }
 
   /** `POST /submissions`. The account must have accepted the current terms, else it throws `TermsNotAcceptedError`. A 200 with `status: "rejected"` is returned as data, not thrown. */

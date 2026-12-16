@@ -41,6 +41,35 @@ describe("EvidenceClient", () => {
     });
   });
 
+  const market = { address: "0xm", question: "Q", delphiUrl: "u", category: "c", closesAt: "a", evidenceCutoffAt: "b",
+    potsRemaining: { judgement: "1", settlement: "2" }, resolutionCriteria: "r", dataSources: [], listedAt: "l" };
+
+  it("listMarkets calls GET /markets with paging and sends the key", async () => {
+    const { client, fetch } = make([
+      json(200, { token: { symbol: "USDC.e", decimals: 6 }, items: [market], nextCursor: "1" }),
+      json(200, { token: { symbol: "USDC.e", decimals: 6 }, items: [], nextCursor: null }),
+    ]);
+    const first = await client.listMarkets({ limit: 1 });
+    expect(first.data.nextCursor).toBe("1");
+    expect(first.data.items[0].address).toBe("0xm");
+    await client.listMarkets({ limit: 1, cursor: "1" });
+    expect(call(fetch, 0).url).toBe("https://app.test/v1/markets?limit=1");
+    expect(call(fetch, 1).url).toBe("https://app.test/v1/markets?limit=1&cursor=1");
+    expect(call(fetch, 0).headers.Authorization).toBe("Bearer k");
+  });
+
+  it("listMarkets throws not_found when the API is closed", async () => {
+    const { client } = make([json(404, { error: { code: "not_found", message: "closed" } })]);
+    await expect(client.listMarkets()).rejects.toMatchObject({ status: 404, code: "not_found" });
+  });
+
+  it("keyless client sends no Authorization header", async () => {
+    const fetch = vi.fn(async () => json(200, { token: { symbol: "USDC.e", decimals: 6 }, items: [], nextCursor: null }));
+    const client = new EvidenceClient({ baseUrl: "https://app.test/v1/", agentId: "a", agentModel: "m", fetch: fetch as unknown as typeof globalThis.fetch });
+    await client.listMarkets();
+    expect(call(fetch).headers.Authorization).toBeUndefined();
+  });
+
   it("submits links without a note and sends no note part", async () => {
     const { client, fetch } = make([json(202, sub("queued"))]);
     await client.submitEvidence({ links: ["https://a"], marketAddress: "0xabc" });

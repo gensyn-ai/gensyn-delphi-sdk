@@ -282,6 +282,7 @@ import { DelphiClient } from "../../src/client/DelphiClient.js";
 describe("DelphiClient – Subgraph integration", () => {
   beforeEach(() => {
     delete process.env.DELPHI_SUBGRAPH_URL;
+    delete process.env.DELPHI_LMSR_SUBGRAPH_URL;
   });
 
   it("getSubgraph() should return a SubgraphClient using the network default URL", () => {
@@ -290,9 +291,14 @@ describe("DelphiClient – Subgraph integration", () => {
     expect(subgraph).toBeInstanceOf(SubgraphClient);
   });
 
-  it("getSubgraph() on testnet asks for a subgraph URL (none indexes chain 28482 yet)", () => {
+  it("getSubgraph() on testnet defaults to the delphi-testnet-lmsr subgraph", () => {
     const client = new DelphiClient({ network: "testnet" });
-    expect(() => client.getSubgraph()).toThrow("Requires subgraphUrl");
+    expect((client.getSubgraph() as any).subgraphUrl).toContain("/subgraphs/delphi-testnet-lmsr/");
+  });
+
+  it("getSubgraph() on mainnet still defaults to the automated-gateway subgraph", () => {
+    const client = new DelphiClient({ network: "mainnet" });
+    expect((client.getSubgraph() as any).subgraphUrl).toContain("/subgraphs/delphi-mainnet-autoset/");
   });
 
   it("getSubgraph() should return the same instance on repeated calls", () => {

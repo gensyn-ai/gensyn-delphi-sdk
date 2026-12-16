@@ -320,6 +320,43 @@ describe("DelphiClient – pricesAndImpliedProbabilities", () => {
     expect(result.markets?.[0]).toMatchObject({ id, spotPrices: [], spotImpliedProbabilities: [] });
   });
 
+  it("listMarkets() prices the rest of the batch and sets priceError on the market whose read fails", async () => {
+    const ok = "0x0000000000000000000000000000000000000001";
+    const bad = "0x0000000000000000000000000000000000000002";
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ markets: [makeMarket(ok), makeMarket(bad)] }), { status: 200 }),
+    );
+
+    multicallSpy.mockResolvedValueOnce([
+      { status: "success", result: 6 },
+      { status: "success", result: [500_000n, 500_000n] },
+      { status: "success", result: [5n * 10n ** 17n, 5n * 10n ** 17n] },
+      { status: "failure", error: new Error("gateway read reverted") },
+      { status: "failure", error: new Error("gateway read reverted") },
+    ]);
+
+    const result = await client.listMarkets({ pricesAndImpliedProbabilities: true });
+
+    expect(result.markets?.[0]).toMatchObject({ id: ok, spotPrices: [0.5, 0.5], spotImpliedProbabilities: [0.5, 0.5] });
+    expect(result.markets?.[0]).not.toHaveProperty("priceError");
+    expect(result.markets?.[1]).toMatchObject({
+      id: bad,
+      spotPrices: [],
+      spotImpliedProbabilities: [],
+      priceError: "gateway read reverted",
+    });
+  });
+
+  it("listMarkets() sets no priceError for a market without outcomes", async () => {
+    const id = "0x0000000000000000000000000000000000000001";
+    const market = { ...makeMarket(id), metadata: null };
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ markets: [market] }), { status: 200 }));
+
+    const result = await client.listMarkets({ pricesAndImpliedProbabilities: true });
+
+    expect(result.markets?.[0]).not.toHaveProperty("priceError");
+  });
+
   it("listMarkets() with empty markets list does not call multicall", async () => {
     fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ markets: [] }), { status: 200 }));
 

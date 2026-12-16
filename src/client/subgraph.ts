@@ -121,17 +121,21 @@ export class SubgraphClient {
    *
    * Only meaningful against an automated-settlement subgraph; the legacy subgraph
    * records settlement under `gatewayWinnerSubmitteds` instead and returns empty here.
+   *
+   * `params.settlementEconomics` overrides the client-wide option for this call. A
+   * network can mix gateways that emit the wide and the narrow settlement event
+   * (mainnet does), so `DelphiClient.getMarketSettlement()` sets it per market.
    */
   async getMarketSettlement(
     marketProxy: string,
-    params: { first?: number } = {},
+    params: { first?: number; settlementEconomics?: boolean } = {},
   ): Promise<{
     settled: SubgraphMarketSettled[];
     failed: SubgraphMarketFailed[];
     resolutionRequests: SubgraphMarketResolutionRequested[];
   }> {
     const first = params.first ?? 100;
-    const economics = this.options.settlementEconomics ?? true;
+    const economics = params.settlementEconomics ?? this.options.settlementEconomics ?? true;
 
     const data = await this.query<{
       gatewayMarketSettleds: SubgraphMarketSettled[];
